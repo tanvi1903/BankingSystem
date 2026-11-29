@@ -10,5 +10,220 @@
   </head>
   <body>
     <div id="root"></div>
-  </body>
+  <!-- DAY6-UI-POLISH-START -->
+<style>
+  #day6-global-banner {
+    position: fixed;
+    top: 18px;
+    right: 18px;
+    z-index: 9999;
+    max-width: 430px;
+    min-width: 300px;
+    padding: 14px 16px;
+    border-radius: 10px;
+    box-shadow: 0 10px 28px rgba(0, 0, 0, 0.22);
+    font-family: inherit;
+    display: none;
+    animation: day6SlideIn 0.22s ease-out;
+    border-left: 5px solid #2563eb;
+    background: #ffffff;
+    color: #1e293b;
+  }
+  #day6-global-banner.banner-error {
+    border-left-color: #dc2626;
+    background: #fef2f2;
+    color: #7f1d1d;
+  }
+  #day6-global-banner.banner-warning {
+    border-left-color: #d97706;
+    background: #fffbeb;
+    color: #78350f;
+  }
+  #day6-global-banner.banner-success {
+    border-left-color: #16a34a;
+    background: #f0fdf4;
+    color: #14532d;
+  }
+  .day6-banner-header {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    font-weight: 700;
+    font-size: 0.92rem;
+    margin-bottom: 4px;
+  }
+  .day6-banner-badge {
+    font-size: 0.72rem;
+    padding: 2px 7px;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.08);
+    text-transform: uppercase;
+    letter-spacing: 0.03em;
+  }
+  .day6-banner-body {
+    font-size: 0.85rem;
+    line-height: 1.4;
+  }
+  .day6-banner-close {
+    background: none;
+    border: none;
+    font-size: 1.1rem;
+    cursor: pointer;
+    color: inherit;
+    opacity: 0.7;
+    margin-left: 8px;
+  }
+  .day6-banner-close:hover { opacity: 1; }
+  .day6-btn-loading {
+    opacity: 0.72 !important;
+    pointer-events: none !important;
+    position: relative;
+  }
+  .day6-spinner {
+    display: inline-block;
+    width: 13px;
+    height: 13px;
+    border: 2px solid currentColor;
+    border-right-color: transparent;
+    border-radius: 50%;
+    animation: day6Spin 0.65s linear infinite;
+    vertical-align: -2px;
+    margin-right: 6px;
+  }
+  @keyframes day6SlideIn {
+    from { transform: translateX(24px); opacity: 0; }
+    to { transform: translateX(0); opacity: 1; }
+  }
+  @keyframes day6Spin {
+    to { transform: rotate(360deg); }
+  }
+</style>
+
+<div id="day6-global-banner" role="alert" aria-live="assertive">
+  <div class="day6-banner-header">
+    <span id="day6-banner-title">Notification</span>
+    <div>
+      <span id="day6-banner-code" class="day6-banner-badge">INFO</span>
+      <button type="button" class="day6-banner-close" onclick="document.getElementById('day6-global-banner').style.display='none'" aria-label="Close">&times;</button>
+    </div>
+  </div>
+  <div id="day6-banner-message" class="day6-banner-body"></div>
+</div>
+
+<script>
+(function () {
+  let bannerTimer = null;
+
+  function classifyApiError(status, rawText) {
+    const text = (rawText || '').toLowerCase();
+    if (text.includes('insufficient') || text.includes('balance')) {
+      return {
+        type: 'banner-error',
+        title: 'Insufficient Funds',
+        code: 'ERR_INSUFFICIENT_FUNDS',
+        hint: 'Available balance is lower than the requested debit amount.'
+      };
+    }
+    if (text.includes('frozen') || text.includes('closed') || text.includes('inactive') || text.includes('status')) {
+      return {
+        type: 'banner-warning',
+        title: 'Account Restricted',
+        code: 'ERR_ACCOUNT_STATUS',
+        hint: 'Frozen or closed accounts cannot process transactions. Activate account first.'
+      };
+    }
+    if (text.includes('same account') || text.includes('source and destination') || text.includes('invalid') || status === 400) {
+      return {
+        type: 'banner-warning',
+        title: 'Validation Error',
+        code: 'ERR_VALIDATION',
+        hint: 'Please verify account numbers and ensure amount is greater than ₹0.'
+      };
+    }
+    if (status === 401 || status === 403) {
+      return {
+        type: 'banner-error',
+        title: 'Access Denied',
+        code: 'ERR_UNAUTHORIZED',
+        hint: 'Your role does not have permission for this operation.'
+      };
+    }
+    return {
+      type: 'banner-error',
+      title: 'Transaction Failed',
+      code: status ? 'HTTP_' + status : 'ERR_REQUEST',
+      hint: 'Unable to complete the operation. Please check inputs and try again.'
+    };
+  }
+
+  window.showDay6Banner = function (type, title, code, message) {
+    const banner = document.getElementById('day6-global-banner');
+    if (!banner) return;
+    banner.className = type;
+    document.getElementById('day6-banner-title').textContent = title;
+    document.getElementById('day6-banner-code').textContent = code;
+    document.getElementById('day6-banner-message').textContent = message;
+    banner.style.display = 'block';
+    if (bannerTimer) clearTimeout(bannerTimer);
+    bannerTimer = setTimeout(() => { banner.style.display = 'none'; }, 6500);
+  };
+
+  // Intercept fetch calls for automatic button loading states & structured error/success banners
+  const originalFetch = window.fetch;
+  window.fetch = async function (...args) {
+    const url = typeof args[0] === 'string' ? args[0] : (args[0] && args[0].url) || '';
+    const options = args[1] || {};
+    const method = (options.method || 'GET').toUpperCase();
+    const isMutation = ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method);
+
+    const activeBtn = isMutation && document.activeElement && document.activeElement.tagName === 'BUTTON'
+      ? document.activeElement
+      : null;
+    let originalBtnHtml = '';
+
+    if (activeBtn && !activeBtn.classList.contains('day6-btn-loading')) {
+      originalBtnHtml = activeBtn.innerHTML;
+      activeBtn.classList.add('day6-btn-loading');
+      activeBtn.disabled = true;
+      activeBtn.innerHTML = '<span class="day6-spinner"></span>Processing...';
+    }
+
+    try {
+      const response = await originalFetch.apply(this, args);
+      if (isMutation && url.includes('/api/')) {
+        const cloned = response.clone();
+        let payloadText = '';
+        try {
+          const data = await cloned.json();
+          payloadText = data.message || data.error || data.failureReason || JSON.stringify(data);
+        } catch (_) {
+          payloadText = await cloned.text();
+        }
+
+        if (!response.ok) {
+          const info = classifyApiError(response.status, payloadText);
+          const detail = payloadText && payloadText.length < 180 ? payloadText : info.hint;
+          window.showDay6Banner(info.type, info.title, info.code, detail);
+        } else if (url.includes('/transactions') || url.includes('/status') || url.includes('/accounts')) {
+          window.showDay6Banner('banner-success', 'Operation Completed', 'HTTP_' + response.status, 'Request processed and ledger updated successfully.');
+        }
+      }
+      return response;
+    } catch (err) {
+      if (isMutation) {
+        window.showDay6Banner('banner-error', 'Network Error', 'ERR_NETWORK', 'Could not reach the banking server. Please verify the backend is running.');
+      }
+      throw err;
+    } finally {
+      if (activeBtn) {
+        activeBtn.classList.remove('day6-btn-loading');
+        activeBtn.disabled = false;
+        activeBtn.innerHTML = originalBtnHtml;
+      }
+    }
+  };
+})();
+</script>
+<!-- DAY6-UI-POLISH-END -->
+</body>
 </html>
