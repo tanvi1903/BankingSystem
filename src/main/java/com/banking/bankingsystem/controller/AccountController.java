@@ -53,20 +53,21 @@ public class AccountController {
         return ResponseEntity.ok(response);
     }
 
-    @RequestMapping(value = "/{accountNumber}/status", method = {RequestMethod.PATCH, RequestMethod.PUT, RequestMethod.POST})
+    @RequestMapping(value = "/{accountId}/status", method = {RequestMethod.PATCH, RequestMethod.PUT, RequestMethod.POST})
     public ResponseEntity<?> updateAccountStatus(
-            @PathVariable String accountNumber,
+            @PathVariable String accountId,
             @RequestBody(required = false) Map<String, String> body,
             @RequestParam(required = false) String status) {
         String newStatus = (body != null && body.get("status") != null) ? body.get("status") : status;
-        return accountRepository.findByAccountNumber(accountNumber)
+        return accountRepository.findById(accountId)
                 .map(acc -> {
                     if (newStatus != null && !newStatus.isBlank()) {
                         acc.setStatus(newStatus.toUpperCase());
                     } else {
                         acc.setStatus("FROZEN".equalsIgnoreCase(acc.getStatus()) ? "ACTIVE" : "FROZEN");
                     }
-                    return ResponseEntity.ok(accountRepository.save(acc));
+                    accountRepository.save(acc);
+                    return ResponseEntity.ok(accountService.getAccountById(accountId));
                 })
                 .orElse(ResponseEntity.notFound().build());
     }

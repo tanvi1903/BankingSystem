@@ -16,6 +16,7 @@ import com.banking.bankingsystem.repository.AccountRepository;
 import com.banking.bankingsystem.repository.TransactionRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -87,6 +88,12 @@ public class TransactionServiceImpl implements TransactionService {
             response.setTimestamp(savedTx.getCreatedAt() != null ? savedTx.getCreatedAt() : LocalDateTime.now());
             return response;
 
+        } catch (DataIntegrityViolationException ex) {
+            DuplicateTransactionException dupEx = new DuplicateTransactionException("Duplicate transaction detected (DB constraint): " + req.getTransactionId());
+            long duration = System.currentTimeMillis() - startTime;
+            auditService.recordFailureInNewTx(req, TransactionStatus.REJECTED, "DUPLICATE_TRANSACTION", dupEx.getMessage(), duration);
+            log.warn("TX_REJECTED | txId={} | reason={} | thread={}", req.getTransactionId(), dupEx.getMessage(), threadName);
+            throw dupEx;
         } catch (DuplicateTransactionException ex) {
             long duration = System.currentTimeMillis() - startTime;
             auditService.recordFailureInNewTx(req, TransactionStatus.REJECTED, "DUPLICATE_TRANSACTION", ex.getMessage(), duration);
