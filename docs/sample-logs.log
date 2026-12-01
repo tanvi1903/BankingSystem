@@ -1,0 +1,9 @@
+2026-12-01 10:15:02.114 INFO  [http-nio-8080-exec-1] c.b.b.s.TransactionServiceImpl - TX_SUCCESS | txId=TX-20261201-0001 | type=DEPOSIT | amount=25000.00 | thread=http-nio-8080-exec-1 | durationMs=18
+2026-12-01 10:15:14.482 INFO  [http-nio-8080-exec-3] c.b.b.s.TransactionServiceImpl - TX_SUCCESS | txId=TX-20261201-0002 | type=TRANSFER | amount=5000.00 | thread=http-nio-8080-exec-3 | durationMs=24
+2026-12-01 10:16:08.903 WARN  [http-nio-8080-exec-4] c.b.b.s.TransactionServiceImpl - TX_FAILED | txId=TX-20261201-0003 | reason=Insufficient funds in account ACC-1001. Available: 20000.00, Requested: 75000.00 | thread=http-nio-8080-exec-4
+2026-12-01 10:16:41.219 WARN  [http-nio-8080-exec-2] c.b.b.s.TransactionServiceImpl - TX_REJECTED | txId=TX-20261201-0002 | reason=Duplicate transaction detected: TX-20261201-0002 | thread=http-nio-8080-exec-2
+2026-12-01 10:17:05.611 WARN  [http-nio-8080-exec-5] c.b.b.s.TransactionServiceImpl - TX_REJECTED | txId=TX-20261201-0004 | reason=Account ACC-1009 is not ACTIVE (current status: FROZEN) | thread=http-nio-8080-exec-5
+2026-12-01 10:18:12.004 INFO  [pool-4-thread-1] c.b.b.s.TransactionServiceImpl - TX_SUCCESS | txId=TX-CONC-8841-01 | type=WITHDRAWAL | amount=100.00 | thread=pool-4-thread-1 | durationMs=12
+2026-12-01 10:18:12.019 INFO  [pool-4-thread-2] c.b.b.s.TransactionServiceImpl - TX_SUCCESS | txId=TX-CONC-8841-02 | type=WITHDRAWAL | amount=100.00 | thread=pool-4-thread-2 | durationMs=27
+2026-12-01 10:18:12.031 WARN  [pool-4-thread-3] c.b.b.s.TransactionServiceImpl - TX_FAILED | txId=TX-CONC-8841-03 | reason=Insufficient funds in account ACC-1002. Available: 0.00, Requested: 100.00 | thread=pool-4-thread-3
+2026-12-01 10:19:45.770 INFO  [http-nio-8080-exec-6] c.b.b.s.AccountServiceImpl - ACCOUNT_STATUS_CHANGE | accountId=ACC-1009 | oldStatus=FROZEN | newStatus=ACTIVE | actor=ADMIN

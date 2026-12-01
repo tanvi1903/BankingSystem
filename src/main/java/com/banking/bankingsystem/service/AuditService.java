@@ -47,7 +47,7 @@ public class AuditService {
 
         String txId = req.getTransactionId();
 
-        if (!transactionRepository.existsByTransactionId(txId)) {
+        if (req.getType() != null && !transactionRepository.existsByTransactionId(txId)) {
             Transaction failedTxRecord = Transaction.builder()
                     .transactionId(txId)
                     .type(req.getType())
