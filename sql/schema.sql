@@ -1,8 +1,6 @@
--- ============================================================================
--- Core Banking & Transaction Engine - Normalized Relational Schema (MySQL 8.0+)
--- ============================================================================
--- Normalization Level: Third Normal Form (3NF)
--- Engine: InnoDB (ACID-compliant, row-level locking for PESSIMISTIC_WRITE)
+﻿-- ============================================================================
+-- Multi-Threaded Banking Transaction Processing System
+-- Normalized Relational DDL (MySQL 8.0+ / InnoDB) — Matches JPA Entities & PDF 5-Table Model
 -- ============================================================================
 
 CREATE DATABASE IF NOT EXISTS banking_db
@@ -11,124 +9,99 @@ CREATE DATABASE IF NOT EXISTS banking_db
 
 USE banking_db;
 
--- ----------------------------------------------------------------------------
--- 1. CUSTOMERS TABLE
--- Stores core customer profile attributes without transitive dependencies.
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS customers (
-    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
-    full_name       VARCHAR(120) NOT NULL,
-    email           VARCHAR(150) NOT NULL,
+-- 1. CUSTOMER (Customer Master)
+CREATE TABLE IF NOT EXISTS customer (
+    customer_id     VARCHAR(20)  PRIMARY KEY,
+    full_name       VARCHAR(100) NOT NULL,
+    email           VARCHAR(120) NOT NULL,
     phone           VARCHAR(20)  NOT NULL,
-    created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    password_hash   VARCHAR(255) NOT NULL,
+    role            VARCHAR(20)  NOT NULL DEFAULT 'CUSTOMER',
+    kyc_status      VARCHAR(20)  NOT NULL DEFAULT 'VERIFIED',
+    created_at      DATETIME(6)  NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 
-    CONSTRAINT uq_customers_email UNIQUE (email),
-    CONSTRAINT uq_customers_phone UNIQUE (phone),
-    CONSTRAINT chk_customers_name_nonempty CHECK (CHAR_LENGTH(TRIM(full_name)) >= 2)
+    CONSTRAINT uq_customer_email UNIQUE (email),
+    CONSTRAINT uq_customer_phone UNIQUE (phone),
+    CONSTRAINT chk_customer_name CHECK (CHAR_LENGTH(TRIM(full_name)) >= 2),
+    CONSTRAINT chk_customer_role CHECK (role IN ('CUSTOMER', 'ADMIN'))
 ) ENGINE=InnoDB;
 
--- ----------------------------------------------------------------------------
--- 2. ACCOUNTS TABLE
--- Links each bank account to an owning customer. Enforces non-negative balance
--- and strict lifecycle states (ACTIVE, FROZEN, CLOSED) at the database layer.
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS accounts (
-    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
-    account_number  VARCHAR(32)    NOT NULL,
-    customer_id     BIGINT         NOT NULL,
+-- 2. ACCOUNT (Account Master & Current Balance)
+CREATE TABLE IF NOT EXISTS account (
+    account_id      VARCHAR(20)    PRIMARY KEY,
+    customer_id     VARCHAR(20)    NOT NULL,
     account_type    VARCHAR(20)    NOT NULL DEFAULT 'SAVINGS',
-    balance         DECIMAL(19, 2) NOT NULL DEFAULT 0.00,
+    balance         DECIMAL(19, 4) NOT NULL DEFAULT 0.0000,
     status          VARCHAR(20)    NOT NULL DEFAULT 'ACTIVE',
-    created_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
-    updated_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+    version         BIGINT         NOT NULL DEFAULT 0,
+    created_at      DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+    updated_at      DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
 
-    CONSTRAINT uq_accounts_account_number UNIQUE (account_number),
-    CONSTRAINT fk_accounts_customer
-        FOREIGN KEY (customer_id) REFERENCES customers(id)
-        ON DELETE RESTRICT
-        ON UPDATE CASCADE,
-
-    CONSTRAINT chk_accounts_non_negative_balance CHECK (balance >= 0.00),
-    CONSTRAINT chk_accounts_valid_type CHECK (account_type IN ('SAVINGS', 'CURRENT')),
-    CONSTRAINT chk_accounts_valid_status CHECK (status IN ('ACTIVE', 'FROZEN', 'CLOSED'))
+    CONSTRAINT fk_account_customer
+        FOREIGN KEY (customer_id) REFERENCES customer(customer_id)
+        ON DELETE RESTRICT ON UPDATE CASCADE,
+    CONSTRAINT chk_account_non_negative_balance CHECK (balance >= 0.0000),
+    CONSTRAINT chk_account_type CHECK (account_type IN ('SAVINGS', 'CURRENT')),
+    CONSTRAINT chk_account_status CHECK (status IN ('ACTIVE', 'FROZEN', 'CLOSED'))
 ) ENGINE=InnoDB;
 
--- ----------------------------------------------------------------------------
--- 3. TRANSACTIONS TABLE
--- Immutable financial ledger capturing every deposit, withdrawal, and transfer
--- leg, including rejected attempts for auditability and failure analysis.
--- ----------------------------------------------------------------------------
+-- 3. TRANSACTIONS (Immutable Transaction Ledger & Idempotency Key)
 CREATE TABLE IF NOT EXISTS transactions (
-    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
-    reference_id    VARCHAR(64)    NOT NULL,
-    account_id      BIGINT         NOT NULL,
-    counterparty_account VARCHAR(32) NULL,
-    type            VARCHAR(20)    NOT NULL,
-    amount          DECIMAL(19, 2) NOT NULL,
-    balance_after   DECIMAL(19, 2) NOT NULL,
-    outcome         VARCHAR(20)    NOT NULL DEFAULT 'SUCCESS',
-    failure_reason  VARCHAR(255)   NULL,
-    description     VARCHAR(255)   NULL,
-    correlation_id  VARCHAR(64)    NULL,
-    created_at      TIMESTAMP      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    id                      BIGINT AUTO_INCREMENT PRIMARY KEY,
+    transaction_id          VARCHAR(50)    NOT NULL,
+    type                    VARCHAR(20)    NOT NULL,
+    amount                  DECIMAL(19, 4) NOT NULL,
+    source_account_id       VARCHAR(20)    NULL,
+    destination_account_id  VARCHAR(20)    NULL,
+    status                  VARCHAR(20)    NOT NULL,
+    channel                 VARCHAR(20)    NOT NULL DEFAULT 'WEB',
+    created_at              DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
 
-    CONSTRAINT uq_transactions_reference_id UNIQUE (reference_id),
-    CONSTRAINT fk_transactions_account
-        FOREIGN KEY (account_id) REFERENCES accounts(id)
-        ON DELETE RESTRICT
-        ON UPDATE CASCADE,
-
-    CONSTRAINT chk_transactions_positive_amount CHECK (amount > 0.00),
-    CONSTRAINT chk_transactions_non_negative_balance_after CHECK (balance_after >= 0.00),
-    CONSTRAINT chk_transactions_valid_type CHECK (
-        type IN ('DEPOSIT', 'WITHDRAWAL', 'TRANSFER_IN', 'TRANSFER_OUT')
-    ),
-    CONSTRAINT chk_transactions_valid_outcome CHECK (
-        outcome IN ('SUCCESS', 'FAILED', 'REJECTED')
-    )
+    CONSTRAINT uq_transactions_transaction_id UNIQUE (transaction_id),
+    CONSTRAINT chk_transactions_positive_amount CHECK (amount > 0.0000),
+    CONSTRAINT chk_transactions_type CHECK (type IN ('DEPOSIT', 'WITHDRAWAL', 'TRANSFER')),
+    CONSTRAINT chk_transactions_status CHECK (status IN ('SUCCESS', 'FAILED', 'REJECTED'))
 ) ENGINE=InnoDB;
 
--- ----------------------------------------------------------------------------
--- 4. AUDIT_LOGS TABLE
--- Append-only governance trail for administrative actions, account status
--- transitions, concurrency simulations, and request correlation tracing.
--- ----------------------------------------------------------------------------
-CREATE TABLE IF NOT EXISTS audit_logs (
-    id              BIGINT AUTO_INCREMENT PRIMARY KEY,
-    action          VARCHAR(60)  NOT NULL,
-    actor           VARCHAR(100) NOT NULL,
-    target_account  VARCHAR(32)  NULL,
-    details         TEXT         NULL,
-    correlation_id  VARCHAR(64)  NULL,
-    created_at      TIMESTAMP    NOT NULL DEFAULT CURRENT_TIMESTAMP
+-- 4. TRANSACTION_AUDIT (Thread, Duration & Balance Snapshot Trail)
+CREATE TABLE IF NOT EXISTS transaction_audit (
+    audit_id        BIGINT AUTO_INCREMENT PRIMARY KEY,
+    transaction_id  VARCHAR(50)    NOT NULL,
+    thread_name     VARCHAR(100)   NOT NULL,
+    duration_ms     BIGINT         NOT NULL,
+    before_balance  DECIMAL(19, 4) NULL,
+    after_balance   DECIMAL(19, 4) NULL,
+    logged_at       DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    CONSTRAINT fk_audit_transaction
+        FOREIGN KEY (transaction_id) REFERENCES transactions(transaction_id)
+        ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB;
+
+-- 5. FAILED_TRANSACTION (Categorized Failure & Rejection Details)
+CREATE TABLE IF NOT EXISTS failed_transaction (
+    failure_id              BIGINT AUTO_INCREMENT PRIMARY KEY,
+    transaction_id          VARCHAR(50)    NOT NULL,
+    error_category          VARCHAR(50)    NOT NULL,
+    failure_reason          VARCHAR(255)   NOT NULL,
+    source_account_id       VARCHAR(20)    NULL,
+    destination_account_id  VARCHAR(20)    NULL,
+    amount                  DECIMAL(19, 4) NULL,
+    failed_at               DATETIME(6)    NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+
+    CONSTRAINT uq_failed_transaction_tx_id UNIQUE (transaction_id),
+    CONSTRAINT fk_failed_transaction_tx
+        FOREIGN KEY (transaction_id) REFERENCES transactions(transaction_id)
+        ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB;
 
 -- ============================================================================
 -- JUSTIFIED PERFORMANCE INDEXES
 -- ============================================================================
-
--- 1. Speeds up customer portfolio queries (fetching all accounts for a customer)
-CREATE INDEX idx_accounts_customer_id
-    ON accounts (customer_id);
-
--- 2. Optimizes admin status-filtering queries (e.g., listing all FROZEN accounts)
-CREATE INDEX idx_accounts_status
-    ON accounts (status);
-
--- 3. Composite index for paginated/chronological account statement & history lookups
---    (eliminates filesort on high-volume 50,000+ transaction ledger queries)
-CREATE INDEX idx_transactions_account_created
-    ON transactions (account_id, created_at DESC);
-
--- 4. Accelerates daily aggregation & failure-reason analytical reports
-CREATE INDEX idx_transactions_type_outcome_created
-    ON transactions (type, outcome, created_at);
-
--- 5. Enables fast end-to-end distributed/request tracing via X-Correlation-ID
-CREATE INDEX idx_audit_logs_correlation_id
-    ON audit_logs (correlation_id);
-
--- 6. Supports chronological admin audit log filtering by target account
-CREATE INDEX idx_audit_logs_target_created
-    ON audit_logs (target_account, created_at DESC);
+CREATE INDEX idx_account_customer_id ON account (customer_id);
+CREATE INDEX idx_account_status ON account (status);
+CREATE INDEX idx_transactions_src_created ON transactions (source_account_id, created_at DESC);
+CREATE INDEX idx_transactions_dest_created ON transactions (destination_account_id, created_at DESC);
+CREATE INDEX idx_transactions_status_type_created ON transactions (status, type, created_at);
+CREATE INDEX idx_failed_tx_category ON failed_transaction (error_category);
+CREATE INDEX idx_audit_tx_id ON transaction_audit (transaction_id);

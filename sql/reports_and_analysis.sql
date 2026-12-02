@@ -1,207 +1,185 @@
--- ============================================================================
--- Core Banking & Transaction Engine - Reporting & Query Optimization Analysis
--- ============================================================================
--- Target Database: MySQL 8.0+ (banking_db)
--- Aligns 1:1 with normalized schema & composite indexes in sql/schema.sql
+﻿-- ============================================================================
+-- Required Analytical SQL Reports & Query Optimization Plans (Slide 11 / Sec 7)
+-- Schema: customer, account, transactions, transaction_audit, failed_transaction
 -- ============================================================================
 
 USE banking_db;
 
--- ============================================================================
--- REPORT 1: Daily Transaction Volume & Net Cash-Flow Summary (by Type & Outcome)
--- Purpose : Tracks daily operational throughput, gross volume, average ticket
---           size, and success rate across DEPOSIT, WITHDRAWAL, and TRANSFERS.
--- ============================================================================
+-- ----------------------------------------------------------------------------
+-- REPORT 1: Top 10 Accounts by Transaction Volume
+-- Aggregates both outgoing (source) and incoming (destination) activity per
+-- account and ranks the top 10 by total transaction count & monetary volume.
+-- ----------------------------------------------------------------------------
 SELECT
-    DATE(t.created_at)                                                  AS tx_date,
-    t.type                                                              AS transaction_type,
-    COUNT(*)                                                            AS total_attempts,
-    SUM(CASE WHEN t.outcome = 'SUCCESS' THEN 1 ELSE 0 END)              AS successful_count,
-    SUM(CASE WHEN t.outcome <> 'SUCCESS' THEN 1 ELSE 0 END)             AS failed_or_rejected_count,
-    ROUND(
-        100.0 * SUM(CASE WHEN t.outcome = 'SUCCESS' THEN 1 ELSE 0 END) / COUNT(*),
-        2
-    )                                                                   AS success_rate_pct,
-    COALESCE(SUM(CASE WHEN t.outcome = 'SUCCESS' THEN t.amount END), 0) AS settled_volume,
-    ROUND(
-        COALESCE(AVG(CASE WHEN t.outcome = 'SUCCESS' THEN t.amount END), 0),
-        2
-    )                                                                   AS avg_settled_amount
-FROM transactions t
-GROUP BY DATE(t.created_at), t.type
-ORDER BY tx_date DESC, settled_volume DESC;
-
-
--- ============================================================================
--- REPORT 2: Customer Portfolio & Liquidity Exposure Ranking
--- Purpose : Aggregates active/frozen account counts and total liquidity per
---           customer, ranking top depositors using window functions (DENSE_RANK).
--- ============================================================================
-SELECT
-    DENSE_RANK() OVER (ORDER BY COALESCE(SUM(a.balance), 0) DESC)        AS liquidity_rank,
-    c.id                                                                AS customer_id,
-    c.full_name,
-    c.email,
-    COUNT(a.id)                                                         AS total_accounts,
-    SUM(CASE WHEN a.status = 'ACTIVE' THEN 1 ELSE 0 END)                AS active_accounts,
-    SUM(CASE WHEN a.status = 'FROZEN' THEN 1 ELSE 0 END)                AS frozen_accounts,
-    COALESCE(SUM(a.balance), 0.00)                                      AS total_balance,
-    ROUND(
-        100.0 * COALESCE(SUM(a.balance), 0) /
-        NULLIF(SUM(COALESCE(SUM(a.balance), 0)) OVER (), 0),
-        2
-    )                                                                   AS bank_liquidity_share_pct
-FROM customers c
-LEFT JOIN accounts a
-    ON a.customer_id = c.id
-GROUP BY c.id, c.full_name, c.email
-ORDER BY total_balance DESC, c.id ASC;
-
-
--- ============================================================================
--- REPORT 3: Failed & Rejected Transaction Root-Cause Analysis
--- Purpose : Surfaces operational bottlenecks, insufficient-balance declines,
---           frozen-account rejections, and duplicate-reference collisions.
--- ============================================================================
-SELECT
-    t.outcome                                                           AS failure_category,
-    COALESCE(t.failure_reason, 'UNSPECIFIED_ERROR')                     AS failure_reason,
-    t.type                                                              AS transaction_type,
-    COUNT(*)                                                            AS incident_count,
-    COUNT(DISTINCT t.account_id)                                        AS impacted_accounts,
-    SUM(t.amount)                                                       AS attempted_amount_total,
-    MIN(t.created_at)                                                   AS first_seen_at,
-    MAX(t.created_at)                                                   AS last_seen_at
-FROM transactions t
-WHERE t.outcome IN ('FAILED', 'REJECTED')
-GROUP BY t.outcome, COALESCE(t.failure_reason, 'UNSPECIFIED_ERROR'), t.type
-ORDER BY incident_count DESC, attempted_amount_total DESC;
-
-
--- ============================================================================
--- REPORT 4: High-Value Account Activity & Rolling 7-Day Velocity Alert Report
--- Purpose : Identifies accounts exhibiting unusually high outflow velocity or
---           repeated rapid debits for risk & compliance review.
--- ============================================================================
-SELECT
-    a.account_number,
-    c.full_name                                                         AS account_holder,
+    a.account_id,
+    c.full_name                                              AS customer_name,
     a.account_type,
-    a.status                                                            AS account_status,
-    a.balance                                                           AS current_balance,
-    COUNT(t.id)                                                         AS debit_tx_count_7d,
-    COALESCE(SUM(t.amount), 0.00)                                       AS total_outflow_7d,
-    MAX(t.amount)                                                       AS max_single_debit_7d
-FROM accounts a
-JOIN customers c
-    ON c.id = a.customer_id
+    a.status                                                 AS account_status,
+    COUNT(t.id)                                              AS total_transactions,
+    SUM(CASE WHEN t.status = 'SUCCESS' THEN 1 ELSE 0 END)    AS successful_tx_count,
+    COALESCE(SUM(CASE WHEN t.status = 'SUCCESS' THEN t.amount ELSE 0 END), 0.0000) AS total_settled_volume,
+    a.balance                                                AS current_balance
+FROM account a
+JOIN customer c
+    ON c.customer_id = a.customer_id
+LEFT JOIN transactions t
+    ON t.source_account_id = a.account_id
+    OR t.destination_account_id = a.account_id
+GROUP BY a.account_id, c.full_name, a.account_type, a.status, a.balance
+ORDER BY total_transactions DESC, total_settled_volume DESC
+LIMIT 10;
+
+
+-- ----------------------------------------------------------------------------
+-- REPORT 2: Failed Transactions Grouped by Reason
+-- Summarizes all non-settled attempts (FAILED / REJECTED) by error category
+-- and exact failure reason for operational root-cause investigation.
+-- ----------------------------------------------------------------------------
+SELECT
+    ft.error_category,
+    ft.failure_reason,
+    t.status                                                 AS transaction_status,
+    COUNT(*)                                                 AS failure_count,
+    COALESCE(SUM(ft.amount), 0.0000)                         AS total_attempted_amount,
+    MIN(ft.failed_at)                                        AS first_seen_at,
+    MAX(ft.failed_at)                                        AS last_seen_at
+FROM failed_transaction ft
 JOIN transactions t
-    ON t.account_id = a.id
-WHERE t.outcome = 'SUCCESS'
-  AND t.type IN ('WITHDRAWAL', 'TRANSFER_OUT')
-  AND t.created_at >= NOW() - INTERVAL 7 DAY
-GROUP BY a.id, a.account_number, c.full_name, a.account_type, a.status, a.balance
-HAVING COUNT(t.id) >= 3 OR SUM(t.amount) >= 10000.00
-ORDER BY total_outflow_7d DESC;
+    ON t.transaction_id = ft.transaction_id
+GROUP BY ft.error_category, ft.failure_reason, t.status
+ORDER BY failure_count DESC, total_attempted_amount DESC;
 
-
--- ============================================================================
--- REPORT 5: Ledger Reconciliation & Balance Integrity Audit
--- Purpose : Verifies double-entry/ledger consistency by comparing each account's
---           stored balance against net settled credits minus settled debits.
--- ============================================================================
-WITH ledger_net AS (
-    SELECT
-        t.account_id,
-        COALESCE(SUM(
-            CASE
-                WHEN t.outcome = 'SUCCESS' AND t.type IN ('DEPOSIT', 'TRANSFER_IN')  THEN  t.amount
-                WHEN t.outcome = 'SUCCESS' AND t.type IN ('WITHDRAWAL', 'TRANSFER_OUT') THEN -t.amount
-                ELSE 0.00
-            END
-        ), 0.00) AS computed_net_balance,
-        COUNT(CASE WHEN t.outcome = 'SUCCESS' THEN 1 END) AS settled_tx_count
-    FROM transactions t
-    GROUP BY t.account_id
-)
-SELECT
-    a.account_number,
-    c.full_name                                                         AS customer_name,
-    a.status,
-    a.balance                                                           AS recorded_balance,
-    COALESCE(ln.computed_net_balance, 0.00)                             AS ledger_computed_balance,
-    (a.balance - COALESCE(ln.computed_net_balance, 0.00))               AS discrepancy,
-    COALESCE(ln.settled_tx_count, 0)                                    AS settled_tx_count,
-    CASE
-        WHEN a.balance = COALESCE(ln.computed_net_balance, 0.00) THEN 'RECONCILED'
-        ELSE 'MISMATCH_ALERT'
-    END                                                                 AS reconciliation_status
-FROM accounts a
-JOIN customers c
-    ON c.id = a.customer_id
-LEFT JOIN ledger_net ln
-    ON ln.account_id = a.id
-ORDER BY ABS(a.balance - COALESCE(ln.computed_net_balance, 0.00)) DESC, a.account_number ASC;
-
-
--- ============================================================================
--- PERFORMANCE & INDEX OPTIMIZATION PLANS (3 EXPLAIN ANALYZE QUERIES)
--- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- EXPLAIN ANALYZE #1: Paginated Account Statement History
--- Index Leveraged : idx_transactions_account_created (account_id, created_at DESC)
--- Optimization    : Index range scan in reverse chronological order avoids an
---                   expensive O(N log N) filesort across 50,000+ ledger rows.
+-- REPORT 3: Daily Transaction Amount by Transaction Type
+-- Breaks down daily settled transaction count and monetary throughput across
+-- DEPOSIT, WITHDRAWAL, and TRANSFER channels.
 -- ----------------------------------------------------------------------------
-EXPLAIN ANALYZE
 SELECT
-    t.reference_id,
-    t.type,
-    t.counterparty_account,
+    DATE(t.created_at)                                       AS business_date,
+    t.type                                                   AS transaction_type,
+    COUNT(*)                                                 AS settled_count,
+    SUM(t.amount)                                            AS total_amount,
+    ROUND(AVG(t.amount), 2)                                  AS avg_amount,
+    MAX(t.amount)                                            AS max_single_amount
+FROM transactions t
+WHERE t.status = 'SUCCESS'
+GROUP BY DATE(t.created_at), t.type
+ORDER BY business_date DESC, total_amount DESC;
+
+
+-- ----------------------------------------------------------------------------
+-- REPORT 4: Accounts with More Than N Transactions (Parameterized N = 5)
+-- Identifies high-velocity accounts exceeding threshold N using HAVING.
+-- Replace 5 with any target threshold N during review/demo.
+-- ----------------------------------------------------------------------------
+SELECT
+    a.account_id,
+    c.full_name                                              AS customer_name,
+    a.status                                                 AS account_status,
+    COUNT(t.id)                                              AS transaction_count,
+    COALESCE(SUM(t.amount), 0.0000)                          AS gross_monetary_flow,
+    a.balance                                                AS current_balance
+FROM account a
+JOIN customer c
+    ON c.customer_id = a.customer_id
+JOIN transactions t
+    ON t.source_account_id = a.account_id
+    OR t.destination_account_id = a.account_id
+GROUP BY a.account_id, c.full_name, a.status, a.balance
+HAVING COUNT(t.id) > 5
+ORDER BY transaction_count DESC;
+
+
+-- ----------------------------------------------------------------------------
+-- REPORT 5: Complete Transaction History for a Customer
+-- Joins customer -> account -> transactions -> transaction_audit -> failed_transaction
+-- to produce a full end-to-end audit statement for a specific customer.
+-- ----------------------------------------------------------------------------
+SELECT
+    c.customer_id,
+    c.full_name                                              AS customer_name,
+    a.account_id,
+    t.transaction_id,
+    t.type                                                   AS transaction_type,
+    t.channel,
+    t.source_account_id,
+    t.destination_account_id,
     t.amount,
-    t.balance_after,
-    t.outcome,
+    t.status,
+    ta.before_balance,
+    ta.after_balance,
+    ta.duration_ms,
+    ta.thread_name,
+    ft.error_category,
+    ft.failure_reason,
     t.created_at
-FROM transactions t
-WHERE t.account_id = 1
-ORDER BY t.created_at DESC
-LIMIT 25 OFFSET 0;
+FROM customer c
+JOIN account a
+    ON a.customer_id = c.customer_id
+JOIN transactions t
+    ON t.source_account_id = a.account_id
+    OR t.destination_account_id = a.account_id
+LEFT JOIN transaction_audit ta
+    ON ta.transaction_id = t.transaction_id
+LEFT JOIN failed_transaction ft
+    ON ft.transaction_id = t.transaction_id
+WHERE c.customer_id = 'CUST001'
+ORDER BY t.created_at DESC;
 
 
--- ----------------------------------------------------------------------------
--- EXPLAIN ANALYZE #2: Operational Failure Aggregation by Type & Time Window
--- Index Leveraged : idx_transactions_type_outcome_created (type, outcome, created_at)
--- Optimization    : Composite covering-prefix lookup prunes SUCCESS rows directly
---                   in the B-Tree index without scanning the full clustered table.
--- ----------------------------------------------------------------------------
-EXPLAIN ANALYZE
-SELECT
-    t.type,
-    t.failure_reason,
-    COUNT(*) AS failure_count,
-    SUM(t.amount) AS rejected_volume
-FROM transactions t
-WHERE t.type = 'TRANSFER_OUT'
-  AND t.outcome = 'REJECTED'
-  AND t.created_at >= NOW() - INTERVAL 30 DAY
-GROUP BY t.type, t.failure_reason;
-
+-- ============================================================================
+-- QUERY PLAN ANALYSIS (3 EXPLAIN / EXPLAIN ANALYZE QUERIES)
+-- ============================================================================
 
 -- ----------------------------------------------------------------------------
--- EXPLAIN ANALYZE #3: End-to-End Distributed Request Correlation Trace
--- Index Leveraged : idx_audit_logs_correlation_id (correlation_id)
--- Optimization    : Direct non-unique B-Tree lookup resolves all audit entries
---                   for an X-Correlation-ID in O(log N) instead of a full scan.
+-- EXPLAIN ANALYZE #1: Source Account Chronological Statement Lookup
+-- Index Used  : idx_transactions_src_created (source_account_id, created_at DESC)
+-- Observation : Uses an index range scan on (source_account_id, created_at)
+--               avoiding a full table scan and external filesort on 50,000+ rows.
 -- ----------------------------------------------------------------------------
 EXPLAIN ANALYZE
 SELECT
-    al.id,
-    al.action,
-    al.actor,
-    al.target_account,
-    al.details,
-    al.created_at
-FROM audit_logs al
-WHERE al.correlation_id = 'CORR-2026-SAMPLE-001'
-ORDER BY al.created_at ASC;
+    transaction_id,
+    type,
+    destination_account_id,
+    amount,
+    status,
+    created_at
+FROM transactions
+WHERE source_account_id = 'ACC1001'
+ORDER BY created_at DESC
+LIMIT 25;
+
+
+-- ----------------------------------------------------------------------------
+-- EXPLAIN ANALYZE #2: Daily Settled Volume Aggregation by Transaction Type
+-- Index Used  : idx_transactions_status_type_created (status, type, created_at)
+-- Observation : Composite index prefix filters status = 'SUCCESS' directly in
+--               the B-Tree, skipping FAILED/REJECTED rows before grouping.
+-- ----------------------------------------------------------------------------
+EXPLAIN ANALYZE
+SELECT
+    DATE(created_at) AS tx_date,
+    type,
+    COUNT(*) AS tx_count,
+    SUM(amount) AS total_amount
+FROM transactions
+WHERE status = 'SUCCESS'
+  AND created_at >= NOW() - INTERVAL 30 DAY
+GROUP BY DATE(created_at), type;
+
+
+-- ----------------------------------------------------------------------------
+-- EXPLAIN ANALYZE #3: Failure Root-Cause Grouping
+-- Index Used  : idx_failed_tx_category (error_category)
+-- Observation : Index group scan aggregates failure categories without scanning
+--               the main transactions table when only category counts are needed.
+-- ----------------------------------------------------------------------------
+EXPLAIN ANALYZE
+SELECT
+    error_category,
+    COUNT(*) AS total_failures,
+    SUM(amount) AS total_failed_amount
+FROM failed_transaction
+GROUP BY error_category;
