@@ -2,7 +2,7 @@
 
 Full-stack **Spring Boot + React** banking application with strict role-based access control (RBAC), pessimistic row locking (`@Lock(LockModeType.PESSIMISTIC_WRITE)`), deadlock prevention, account lifecycle governance, and real-time customer activity auditing.
 
-## Quick Start (Single Command)
+## Quick Start (single Command)
 ```bash
 npm run dev
 ```
