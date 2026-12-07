@@ -39,7 +39,12 @@ public class Transaction {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
+    @Builder.Default
     private ChannelType channel = ChannelType.WEB;
+
+    @Column(name = "is_test", nullable = false)
+    @Builder.Default
+    private boolean isTest = false;
 
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -47,5 +52,6 @@ public class Transaction {
     @PrePersist
     protected void onCreate() {
         if (this.createdAt == null) this.createdAt = LocalDateTime.now();
+        if (this.channel == null) this.channel = ChannelType.WEB;
     }
 }

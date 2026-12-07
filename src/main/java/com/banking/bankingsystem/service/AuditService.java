@@ -56,6 +56,7 @@ public class AuditService {
                     .amount(req.getAmount() != null ? req.getAmount() : BigDecimal.ZERO)
                     .status(finalStatus)
                     .channel(req.getChannel() != null ? req.getChannel() : ChannelType.WEB)
+                    .isTest(req.getChannel() == ChannelType.SIMULATOR)
                     .build();
             transactionRepository.save(failedTxRecord);
         }

@@ -1,13 +1,18 @@
-﻿-- ============================================================================
+-- ============================================================================
 -- Seed Data for Reproducible Setup & Demo Execution (sql/seed_data.sql)
+-- Readable Passwords (DataInitializer/AuthController upgrade to BCrypt at runtime):
+--   ADMIN    : admin@newgenbank.in        / Admin@123
+--   CUSTOMER : aarav.sharma@newgenbank.in / Pass@123
+--   CUSTOMER : priya.verma@newgenbank.in  / Pass@123
+--   CUSTOMER : rohan.mehta@newgenbank.in  / Pass@123
 -- ============================================================================
 USE banking_db;
 
-INSERT IGNORE INTO customer (customer_id, full_name, email, phone, password_hash, role, kyc_status) VALUES
-('CUST001', 'Aarav Sharma',  'aarav.sharma@newgenbank.in',  '9810010001', '$2a$10$7EqJtq98hPqEX7fNZaFWoO5f7s9Y1Q8G2x3K4L5M6N7O8P9Q0R1S2', 'CUSTOMER', 'VERIFIED'),
-('CUST002', 'Priya Verma',   'priya.verma@newgenbank.in',   '9810010002', '$2a$10$7EqJtq98hPqEX7fNZaFWoO5f7s9Y1Q8G2x3K4L5M6N7O8P9Q0R1S2', 'CUSTOMER', 'VERIFIED'),
-('CUST003', 'Rohan Mehta',   'rohan.mehta@newgenbank.in',   '9810010003', '$2a$10$7EqJtq98hPqEX7fNZaFWoO5f7s9Y1Q8G2x3K4L5M6N7O8P9Q0R1S2', 'CUSTOMER', 'VERIFIED'),
-('ADMIN01', 'Bank Ops Admin','admin@newgenbank.in',         '9810019999', '$2a$10$7EqJtq98hPqEX7fNZaFWoO5f7s9Y1Q8G2x3K4L5M6N7O8P9Q0R1S2', 'ADMIN',    'VERIFIED');
+INSERT IGNORE INTO customer (customer_id, full_name, email, phone, password_hash, role, status, kyc_status) VALUES
+('CUST001', 'Aarav Sharma',  'aarav.sharma@newgenbank.in',  '9810010001', 'Pass@123',  'CUSTOMER', 'ACTIVE', 'VERIFIED'),
+('CUST002', 'Priya Verma',   'priya.verma@newgenbank.in',   '9810010002', 'Pass@123',  'CUSTOMER', 'ACTIVE', 'VERIFIED'),
+('CUST003', 'Rohan Mehta',   'rohan.mehta@newgenbank.in',   '9810010003', 'Pass@123',  'CUSTOMER', 'ACTIVE', 'VERIFIED'),
+('ADMIN01', 'Bank Ops Admin','admin@newgenbank.in',         '9810019999', 'Admin@123', 'ADMIN',    'ACTIVE', 'VERIFIED');
 
 INSERT IGNORE INTO account (account_id, customer_id, account_type, balance, status, version) VALUES
 ('ACC1001', 'CUST001', 'SAVINGS', 10000.0000, 'ACTIVE', 0),

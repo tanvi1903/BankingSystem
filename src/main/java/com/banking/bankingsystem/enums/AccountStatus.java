@@ -1,5 +1,5 @@
 package com.banking.bankingsystem.enums;
 
 public enum AccountStatus {
-    ACTIVE, INACTIVE, FROZEN
+    PENDING, ACTIVE, INACTIVE, FROZEN, REJECTED
 }

@@ -25,14 +25,14 @@ public class AccountService {
 
     @Transactional(readOnly = true)
     public List<AccountResponse> getAllAccounts() {
-        return accountRepository.findAll().stream()
+        return accountRepository.findAllNonTestAccounts().stream()
                 .map(this::toResponse)
                 .toList();
     }
 
     @Transactional(readOnly = true)
     public List<AccountResponse> getAccountsByCustomerId(String customerId) {
-        return accountRepository.findByCustomerCustomerId(customerId).stream()
+        return accountRepository.findNonTestByCustomerId(customerId).stream()
                 .map(this::toResponse)
                 .toList();
     }

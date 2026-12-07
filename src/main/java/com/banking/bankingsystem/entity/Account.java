@@ -22,6 +22,7 @@ public class Account {
 
     @Enumerated(EnumType.STRING)
     @Column(name = "account_type", nullable = false, length = 20)
+    @Builder.Default
     private AccountType accountType = AccountType.SAVINGS;
 
     @Column(nullable = false, precision = 19, scale = 4)
@@ -29,10 +30,16 @@ public class Account {
 
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
+    @Builder.Default
     private AccountStatus status = AccountStatus.ACTIVE;
+
+    @Column(name = "is_test", nullable = false)
+    @Builder.Default
+    private boolean isTest = false;
 
     @Version
     @Column(nullable = false)
+    @Builder.Default
     private Long version = 0L;
 
     @Column(name = "created_at", nullable = false, updatable = false)
@@ -46,6 +53,9 @@ public class Account {
         LocalDateTime now = LocalDateTime.now();
         if (this.createdAt == null) this.createdAt = now;
         this.updatedAt = now;
+        if (this.accountType == null) this.accountType = AccountType.SAVINGS;
+        if (this.status == null) this.status = AccountStatus.ACTIVE;
+        if (this.version == null) this.version = 0L;
     }
 
     @PreUpdate
