@@ -1,4 +1,4 @@
-# Multi-Threaded Banking Transaction Processing System
+﻿# Multi-Threaded Banking Transaction Processing System
 
 Full-stack **Spring Boot 4.2.0 + MySQL 8.0 / H2 + React (Vite)** banking system featuring ACID transactions, pessimistic row locking (`SELECT ... FOR UPDATE`), deterministic deadlock-free transfer lock ordering, strict JWT + RBAC enforcement, frozen-account/suspended-customer transaction blocking, full UI/API pagination, 5 paginated SQL analytical reports, a 50k+ multi-threaded benchmark engine, and a dedicated Mockito unit test suite.
 
