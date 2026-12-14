@@ -195,20 +195,18 @@ Full column types, constraints, and indexes are documented in [`docs/ER_DIAGRAM.
 
 ---
 
-## Measured Performance (`52,000` Transactions Benchmark)
+## Measured Performance (50,000+ Transactions per Thread Pool)
 
-Measured using `LargeVolumeTransactionBenchmarkTest` across `1`, `5`, `10`, and `20` threads (`13,000` mixed transactions per pool, `52,000` total):
+Measured using LargeVolumeTransactionBenchmarkTest across 1, 5, 10, and 20 threads (50,000 mixed transactions per pool, 200,000 total):
 
 | Threads | Total Tx | Time | Success | Failed / Rolled Back | TPS | Ledger Balanced |
 |---|---|---|---|---|---|---|
-| 1 | 13,000 | 9,311 ms | 12,558 | 442 | 1,396.20 | `true` |
-| 5 | 13,000 | 2,436 ms | 12,558 | 442 | 5,336.62 | `true` |
-| 10 | 13,000 | 2,242 ms | 12,558 | 442 | 5,798.39 | `true` |
-| 20 | 13,000 | 1,988 ms | 12,558 | 442 | **6,539.24** | `true` |
+| 1 | 50,000 | 28,869 ms | 48,300 | 1,700 | 1,731.96 | 	rue |
+| 5 | 50,000 | 9,539 ms | 48,300 | 1,700 | 5,241.64 | 	rue |
+| 10 | 50,000 | 8,555 ms | 48,300 | 1,700 | 5,844.54 | 	rue |
+| 20 | 50,000 | 8,549 ms | 48,300 | 1,700 | **5,848.64** | 	rue |
 
-`SELECT COUNT(t) FROM Transaction t` across all `52,000` rows completed in **33 ms**. Full breakdown in [`docs/SQL_REPORTS_AND_PERFORMANCE.md`](./docs/SQL_REPORTS_AND_PERFORMANCE.md).
-
----
+`SELECT COUNT(t) FROM Transaction t` across all `200,000` rows completed in **44 ms**. Full breakdown in [docs/SQL_REPORTS_AND_PERFORMANCE.md](docs/SQL_REPORTS_AND_PERFORMANCE.md).
 
 ## Testing & Verification
 
