@@ -80,7 +80,7 @@ public class LargeVolumeTransactionBenchmarkTest {
         accountRepository.save(frozen);
 
         int[] threadCounts = {1, 5, 10, 20};
-        int txPerPool = 13000;
+        int txPerPool = 50000;
         int grandTotal = 0;
 
         System.out.println("\n================ 50,000+ MULTI-THREAD BENCHMARK (1, 5, 10, 20 THREADS) ================");

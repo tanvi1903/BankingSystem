@@ -1,4 +1,4 @@
-ï»¿# Multi-Threaded Banking Transaction Processing System
+# Multi-Threaded Banking Transaction Processing System
 
 Full-stack **Spring Boot 4.2.0 + MySQL 8.0 / H2 + React (Vite)** banking system featuring ACID transactions, pessimistic row locking (`SELECT ... FOR UPDATE`), deterministic deadlock-free transfer lock ordering, strict JWT + RBAC enforcement, frozen-account/suspended-customer transaction blocking, full UI/API pagination, 5 paginated SQL analytical reports, a 50k+ multi-threaded benchmark engine, and a dedicated Mockito unit test suite.
 
@@ -11,7 +11,7 @@ Full-stack **Spring Boot 4.2.0 + MySQL 8.0 / H2 + React (Vite)** banking system 
 | [`docs/DOCUMENTATION.md`](./docs/DOCUMENTATION.md) | Complete system documentation, setup guide, login instructions, API reference, and testing guide |
 | [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Layered architecture, JWT security chain, pessimistic locking sequence diagram, and SSE benchmark design |
 | [`docs/ER_DIAGRAM.md`](./docs/ER_DIAGRAM.md) | Full 8-table Mermaid ER diagram, normalization rules, `CHECK`/`FK` constraints, and indexes |
-| [`docs/SQL_REPORTS_AND_PERFORMANCE.md`](./docs/SQL_REPORTS_AND_PERFORMANCE.md) | All 5 SQL reports, `EXPLAIN` index strategy, and measured 52,000-transaction benchmark metrics |
+| [`docs/SQL_REPORTS_AND_PERFORMANCE.md`](./docs/SQL_REPORTS_AND_PERFORMANCE.md) | All 5 SQL reports, `EXPLAIN` index strategy, and measured 200,000-transaction benchmark (50,000 per thread pool) metrics |
 | [`docs/sample-logs.log`](./docs/sample-logs.log) | Captured SLF4J execution logs (boot, concurrency contention, frozen-account rejections, idempotency, 52k benchmark) |
 
 ---
@@ -186,11 +186,11 @@ Full column types, constraints, and indexes are documented in [`docs/ER_DIAGRAM.
 
 - **Frozen Account & Suspended Customer Blocking:** `AccountController` locks accounts (`findByIdForUpdate`) and flushes status changes immediately; `TransactionServiceImpl.ensureActive(...)` rejects deposits, withdrawals, and transfers on non-`ACTIVE` accounts or `SUSPENDED` customers; `CustomerPortal.jsx` refreshes account state before opening transaction modals and polls silently in the background.
 - **5 Analytical SQL Reports (Paginated + CSV Export):** Served via `GET /api/admin/reports/{reportType}` and `/export`:
-  1. `top-10-accounts` â€” Top 10 accounts by transaction volume
-  2. `failed-by-reason` â€” Failed transactions grouped by reason
-  3. `daily-by-type` â€” Daily transaction amount by type
-  4. `accounts-over-n` â€” Accounts with more than `N` transactions (`minTransactions`, default `5`)
-  5. `customer-history` â€” Complete transaction history for a customer
+  1. `top-10-accounts` — Top 10 accounts by transaction volume
+  2. `failed-by-reason` — Failed transactions grouped by reason
+  3. `daily-by-type` — Daily transaction amount by type
+  4. `accounts-over-n` — Accounts with more than `N` transactions (`minTransactions`, default `5`)
+  5. `customer-history` — Complete transaction history for a customer
 - **Pagination Everywhere:** Implemented across `/api/transactions/paged`, `/api/admin/customers`, `/api/admin/reports/{reportType}`, and all Admin & Customer UI tables (`All Accounts`, `Transactions Ledger`, `Account Approval Queue`, `Customer Management` & linked accounts modal, `Admin Governance Audit Log`, `Performance Test Runs`, `My Accounts`, `Account Applications`, `My Transactions`).
 
 ---
@@ -213,7 +213,7 @@ Measured using `LargeVolumeTransactionBenchmarkTest` across `1`, `5`, `10`, and 
 ## Testing & Verification
 
 - **Separate Unit Test Suite (`src/test/java/com/banking/bankingsystem/unit/`):** 22 Mockito/JUnit 5 tests across `TransactionServiceImplUnitTest`, `AccountServiceUnitTest`, `AccountRequestServiceUnitTest`, `AccountControllerUnitTest`, `AuthControllerUnitTest`, and `SqlReportServiceUnitTest`.
-- **Integration, ACID, Security & Concurrency Suite:** 16 Spring Boot tests (`BankingConcurrencyAndAcidTest`, `EnterpriseSecurityAndWorkflowTest`, `DuplicateTransactionIdempotencyTest`, `FailedTransactionPersistenceTest`, `BankingValidationMockitoTest`, `BankingSystemApplicationTests`) plus `LargeVolumeTransactionBenchmarkTest` (52k benchmark).
+- **Integration, ACID, Security & Concurrency Suite:** 16 Spring Boot tests (`BankingConcurrencyAndAcidTest`, `EnterpriseSecurityAndWorkflowTest`, `DuplicateTransactionIdempotencyTest`, `FailedTransactionPersistenceTest`, `BankingValidationMockitoTest`, `BankingSystemApplicationTests`) plus `LargeVolumeTransactionBenchmarkTest` (200k benchmark: 50,000 per pool).
 
 ```powershell
 # Unit tests only (22 passed)
@@ -222,6 +222,6 @@ Measured using `LargeVolumeTransactionBenchmarkTest` across `1`, `5`, `10`, and 
 # Full unit + integration suite excluding benchmark (38 passed)
 .\mvnw.cmd test "-Dtest=!LargeVolumeTransactionBenchmarkTest"
 
-# 52,000-transaction benchmark (1 passed)
+# 200,000-transaction benchmark (50,000 per thread pool) (1 passed)
 .\mvnw.cmd test "-Dtest=LargeVolumeTransactionBenchmarkTest"
 ```
