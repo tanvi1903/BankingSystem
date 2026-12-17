@@ -175,6 +175,79 @@ class BankingConcurrencyAndAcidTest {
         assertEquals(0, new BigDecimal("200.00").compareTo(afterA.getBalance()));
     }
 
+    /**
+     * Mandatory concurrency scenario:
+     * Opening balance 10,000.00; Thread A withdraws 7,000.00 and Thread B withdraws 5,000.00
+     * simultaneously. Pessimistic row locking ensures only one withdrawal succeeds and final balance >= 0.
+     */
+    @Test
+    void testConcurrentWithdrawalsOnTenThousandOnlyOneSucceedsAndBalanceNonNegative() throws InterruptedException {
+        Account seeded = accountRepository.findById(accA).orElseThrow();
+        seeded.setBalance(new BigDecimal("10000.00"));
+        accountRepository.saveAndFlush(seeded);
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger insufficientCount = new AtomicInteger(0);
+
+        Callable<Void> withdraw7000 = () -> {
+            ready.countDown();
+            start.await();
+            try {
+                transactionService.withdraw(TransactionRequest.builder()
+                        .transactionId("TX-CONC-7K-" + UUID.randomUUID())
+                        .type(TransactionType.WITHDRAWAL)
+                        .sourceAccountId(accA)
+                        .amount(new BigDecimal("7000.00"))
+                        .channel(ChannelType.ATM)
+                        .build());
+                successCount.incrementAndGet();
+            } catch (InsufficientBalanceException e) {
+                insufficientCount.incrementAndGet();
+            }
+            return null;
+        };
+
+        Callable<Void> withdraw5000 = () -> {
+            ready.countDown();
+            start.await();
+            try {
+                transactionService.withdraw(TransactionRequest.builder()
+                        .transactionId("TX-CONC-5K-" + UUID.randomUUID())
+                        .type(TransactionType.WITHDRAWAL)
+                        .sourceAccountId(accA)
+                        .amount(new BigDecimal("5000.00"))
+                        .channel(ChannelType.WEB)
+                        .build());
+                successCount.incrementAndGet();
+            } catch (InsufficientBalanceException e) {
+                insufficientCount.incrementAndGet();
+            }
+            return null;
+        };
+
+        Future<Void> f1 = executor.submit(withdraw7000);
+        Future<Void> f2 = executor.submit(withdraw5000);
+
+        ready.await();
+        start.countDown();
+        try { f1.get(10, TimeUnit.SECONDS); } catch (Exception ignored) {}
+        try { f2.get(10, TimeUnit.SECONDS); } catch (Exception ignored) {}
+        executor.shutdown();
+
+        Account afterA = accountRepository.findById(accA).orElseThrow();
+        assertEquals(1, successCount.get(), "Exactly one concurrent withdrawal must succeed");
+        assertEquals(1, insufficientCount.get(), "Second overlapping withdrawal must fail with InsufficientBalanceException");
+        assertTrue(afterA.getBalance().compareTo(BigDecimal.ZERO) >= 0, "Final balance must never go negative");
+        assertTrue(
+                afterA.getBalance().compareTo(new BigDecimal("3000.00")) == 0
+                        || afterA.getBalance().compareTo(new BigDecimal("5000.00")) == 0,
+                "Final balance must match whichever withdrawal won the lock (3000.00 or 5000.00)"
+        );
+    }
+
     @Test
     void testBidirectionalTransfersZeroDeadlockAndLiquidityPreserved() throws InterruptedException {
         int threads = 5;

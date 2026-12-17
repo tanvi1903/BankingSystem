@@ -14,6 +14,7 @@ import com.banking.bankingsystem.repository.AccountRepository;
 import com.banking.bankingsystem.repository.TransactionRepository;
 import com.banking.bankingsystem.service.AuditService;
 import com.banking.bankingsystem.service.TransactionServiceImpl;
+import com.banking.bankingsystem.service.TransactionalLedgerService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -21,10 +22,19 @@ import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.SimpleTransactionStatus;
 
+import java.lang.reflect.Method;
 import java.math.BigDecimal;
 import java.util.Optional;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
 
 import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
@@ -227,5 +237,111 @@ class TransactionServiceImplUnitTest {
                 .amount(new BigDecimal("10.00"))
                 .build();
         assertThrows(AccountNotFoundException.class, () -> transactionService.processTransaction(missingAcc));
+    }
+
+    @Test
+    void explicitDepositWithdrawAndTransferMethodsUpdateBalances() {
+        when(transactionRepository.existsByTransactionId(anyString())).thenReturn(false);
+        when(accountRepository.findByIdForUpdate("ACC1001")).thenReturn(Optional.of(accA));
+        when(accountRepository.findByIdForUpdate("ACC1002")).thenReturn(Optional.of(accB));
+
+        TransactionResponse dep = transactionService.deposit(TransactionRequest.builder()
+                .transactionId("TX-EXP-DEP").destinationAccountId("ACC1001")
+                .amount(new BigDecimal("200.00")).build());
+        assertEquals(TransactionStatus.SUCCESS, dep.getStatus());
+        assertEquals(0, new BigDecimal("1200.00").compareTo(accA.getBalance()));
+
+        TransactionResponse wdr = transactionService.withdraw(TransactionRequest.builder()
+                .transactionId("TX-EXP-WDR").sourceAccountId("ACC1001")
+                .amount(new BigDecimal("150.00")).build());
+        assertEquals(TransactionStatus.SUCCESS, wdr.getStatus());
+        assertEquals(0, new BigDecimal("1050.00").compareTo(accA.getBalance()));
+
+        TransactionResponse trf = transactionService.transfer(TransactionRequest.builder()
+                .transactionId("TX-EXP-TRF").sourceAccountId("ACC1001").destinationAccountId("ACC1002")
+                .amount(new BigDecimal("50.00")).build());
+        assertEquals(TransactionStatus.SUCCESS, trf.getStatus());
+        assertEquals(0, new BigDecimal("1000.00").compareTo(accA.getBalance()));
+        assertEquals(0, new BigDecimal("550.00").compareTo(accB.getBalance()));
+    }
+
+    @Test
+    void transactionalAnnotationIsPresentOnDepositWithdrawAndTransfer() throws NoSuchMethodException {
+        for (String methodName : new String[]{"deposit", "withdraw", "transfer"}) {
+            Method method = TransactionalLedgerService.class.getMethod(
+                    methodName, TransactionRequest.class, long.class, String.class);
+            Transactional tx = method.getAnnotation(Transactional.class);
+            assertNotNull(tx, methodName + " must declare @Transactional");
+            assertTrue(tx.rollbackFor().length > 0 && tx.rollbackFor()[0].equals(Exception.class),
+                    methodName + " must configure rollbackFor = Exception.class");
+        }
+    }
+
+    @Test
+    void concurrentWithdrawalsInvokePessimisticLockAndPreventOverdraft() throws Exception {
+        accA.setBalance(new BigDecimal("10000.00"));
+        ReentrantLock simulatedRowLock = new ReentrantLock();
+
+        when(transactionRepository.existsByTransactionId(anyString())).thenReturn(false);
+        when(accountRepository.findByIdForUpdate("ACC1001")).thenAnswer(inv -> {
+            simulatedRowLock.lock();
+            return Optional.of(accA);
+        });
+        lenient().when(transactionManager.getTransaction(any())).thenReturn(new SimpleTransactionStatus());
+        lenient().doAnswer(inv -> {
+            if (simulatedRowLock.isHeldByCurrentThread()) simulatedRowLock.unlock();
+            return null;
+        }).when(transactionManager).commit(any());
+        lenient().doAnswer(inv -> {
+            if (simulatedRowLock.isHeldByCurrentThread()) simulatedRowLock.unlock();
+            return null;
+        }).when(transactionManager).rollback(any());
+
+        ExecutorService pool = Executors.newFixedThreadPool(2);
+        CountDownLatch ready = new CountDownLatch(2);
+        CountDownLatch start = new CountDownLatch(1);
+        AtomicInteger successCount = new AtomicInteger(0);
+        AtomicInteger failedCount = new AtomicInteger(0);
+
+        Future<?> f1 = pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            try {
+                transactionService.withdraw(TransactionRequest.builder()
+                        .transactionId("TX-UNIT-CONC-1").sourceAccountId("ACC1001")
+                        .amount(new BigDecimal("7000.00")).build());
+                successCount.incrementAndGet();
+            } catch (InsufficientBalanceException ex) {
+                failedCount.incrementAndGet();
+            }
+            return null;
+        });
+
+        Future<?> f2 = pool.submit(() -> {
+            ready.countDown();
+            start.await();
+            try {
+                transactionService.withdraw(TransactionRequest.builder()
+                        .transactionId("TX-UNIT-CONC-2").sourceAccountId("ACC1001")
+                        .amount(new BigDecimal("5000.00")).build());
+                successCount.incrementAndGet();
+            } catch (InsufficientBalanceException ex) {
+                failedCount.incrementAndGet();
+            }
+            return null;
+        });
+
+        ready.await();
+        start.countDown();
+        f1.get(5, TimeUnit.SECONDS);
+        f2.get(5, TimeUnit.SECONDS);
+        pool.shutdown();
+
+        assertEquals(1, successCount.get());
+        assertEquals(1, failedCount.get());
+        assertTrue(accA.getBalance().compareTo(BigDecimal.ZERO) >= 0);
+        verify(accountRepository, times(2)).findByIdForUpdate("ACC1001");
+        verify(auditService, times(1)).recordFailureInNewTx(any(), eq(TransactionStatus.FAILED),
+                eq("INSUFFICIENT_BALANCE"), anyString(), anyLong());
     }
 }

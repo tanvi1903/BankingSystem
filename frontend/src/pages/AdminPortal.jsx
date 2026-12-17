@@ -1,6 +1,6 @@
 import { useState, useEffect, useCallback } from 'react';
 import {
-  LayoutGrid, Users, ClipboardCheck, Wallet, ArrowLeftRight, Gauge,
+  LayoutGrid, Users, ClipboardCheck, Wallet, ArrowLeftRight,
   FileSpreadsheet, ShieldCheck, RefreshCw, Sun, Moon, Menu, Landmark,
   PlusCircle, Snowflake, PlayCircle, X, ChevronLeft, ChevronRight
 } from 'lucide-react';
@@ -10,7 +10,6 @@ import ConfirmDialog from '../components/ConfirmDialog';
 import { DonutBreakdown, SimpleBarChart } from '../components/Charts';
 import CustomerManagementView from './admin/CustomerManagementView';
 import AccountApprovalView from './admin/AccountApprovalView';
-import PerformanceTestView from './admin/PerformanceTestView';
 import SqlReportsView from './admin/SqlReportsView';
 
 export default function AdminPortal({ session, theme, onToggleTheme, onLogout, notify }) {
@@ -35,8 +34,7 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
   const [newAccBal, setNewAccBal] = useState('10000');
   const [creatingAcc, setCreatingAcc] = useState(false);
 
-  // Tx ledger pagination & toggle
-  const [includeTestTx, setIncludeTestTx] = useState(false);
+  // Tx ledger pagination
   const [txPage, setTxPage] = useState(0);
   const [txTotalPages, setTxTotalPages] = useState(0);
   const [txTotalElements, setTxTotalElements] = useState(0);
@@ -60,7 +58,7 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
       const [sumRes, accRes, txRes, logRes] = await Promise.all([
         api.get('/admin/summary'),
         api.get('/accounts'),
-        api.get('/transactions/paged', { params: { page: txPage, size: txPageSize, includeTest: includeTestTx } }),
+        api.get('/transactions/paged', { params: { page: txPage, size: txPageSize, includeTest: false } }),
         api.get('/admin/activity-logs', { params: { page: auditPage, size: auditPageSize } }),
       ]);
       setSummary(sumRes.data);
@@ -76,7 +74,7 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
     } finally {
       setLoading(false);
     }
-  }, [includeTestTx, txPage, auditPage, notify]);
+  }, [txPage, auditPage, notify]);
 
   useEffect(() => {
     loadAdminOverview();
@@ -199,7 +197,6 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
     {
       title: 'Engineering & BI',
       items: [
-        { id: 'performance', label: '50k Performance Test', icon: Gauge },
         { id: 'reports', label: 'SQL Reports', icon: FileSpreadsheet },
         { id: 'audit', label: 'Audit & Concurrency', icon: ShieldCheck },
       ],
@@ -212,7 +209,6 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
     approvals: 'Account Approval Workflow',
     accounts: 'Customer Accounts Governance',
     transactions: 'System-Wide Transactions Ledger',
-    performance: 'Performance Testing — 50,000 Transactions',
     reports: 'Enterprise SQL Reports',
     audit: 'Audit Logs & Concurrency Verification',
   };
@@ -249,9 +245,6 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
             </button>
             <button type="button" className="btn btn-secondary btn-sm" onClick={loadAdminOverview} disabled={loading}>
               <RefreshCw size={14} className={loading ? 'spinner' : ''} /> Refresh
-            </button>
-            <button type="button" className="btn btn-primary btn-sm" onClick={() => setTab('performance')}>
-              <Gauge size={15} /> 50k Benchmark
             </button>
           </div>
         </header>
@@ -505,17 +498,6 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
                   <h3 className="panel-title">System-Wide Transaction Ledger</h3>
                   <p className="panel-subtitle">Paginated transactions persisted in MySQL ({txTotalElements.toLocaleString('en-IN')} total)</p>
                 </div>
-                <label style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: '0.84rem', cursor: 'pointer' }}>
-                  <input
-                    type="checkbox"
-                    checked={includeTestTx}
-                    onChange={(e) => {
-                      setIncludeTestTx(e.target.checked);
-                      setTxPage(0);
-                    }}
-                  />
-                  Include 50k Benchmark Transactions
-                </label>
               </div>
               <div className="table-wrap">
                 <table className="table">
@@ -569,10 +551,6 @@ export default function AdminPortal({ session, theme, onToggleTheme, onLogout, n
                 </div>
               </div>
             </div>
-          )}
-
-          {tab === 'performance' && (
-            <PerformanceTestView notify={notify} onCompleted={loadAdminOverview} />
           )}
 
           {tab === 'reports' && <SqlReportsView notify={notify} />}

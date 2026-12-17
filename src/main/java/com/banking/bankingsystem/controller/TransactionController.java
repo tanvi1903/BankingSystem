@@ -28,6 +28,10 @@ import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
 
+/**
+ * Exposes REST endpoints for deposits, withdrawals, transfers, and paginated transaction ledgers
+ * with ownership enforcement for customers and platform-wide visibility for admins.
+ */
 @RestController
 @RequestMapping("/api/transactions")
 @RequiredArgsConstructor
@@ -49,10 +53,16 @@ public class TransactionController {
                 .anyMatch(a -> "ROLE_ADMIN".equals(a.getAuthority()));
     }
 
+    /**
+     * Prevents horizontal privilege escalation: customers may only debit from their own
+     * accounts (withdrawal/transfer) or credit into their own accounts (deposit).
+     * Admins may transact across any account, including simulator/test accounts.
+     */
     private void enforceCustomerOwnershipForTx(TransactionRequest request, Authentication auth) {
         if (isAdmin(auth)) return;
         CustomerUserDetails user = requireUser(auth);
 
+        // Disallow non-admin callers from tagging production traffic as synthetic SIMULATOR traffic
         if (request.getChannel() == ChannelType.SIMULATOR) {
             request.setChannel(ChannelType.WEB);
         }
@@ -78,6 +88,9 @@ public class TransactionController {
         }
     }
 
+    /**
+     * Unified entry point supporting DEPOSIT, WITHDRAWAL, and TRANSFER payloads.
+     */
     @PostMapping("/process")
     public ResponseEntity<TransactionResponse> processTransaction(
             @Valid @RequestBody TransactionRequest request, Authentication auth) {
@@ -86,30 +99,39 @@ public class TransactionController {
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    /**
+     * Deposits funds into a customer-owned active account via {@code @Transactional} service execution.
+     */
     @PostMapping("/deposit")
     public ResponseEntity<TransactionResponse> deposit(
             @Valid @RequestBody TransactionRequest request, Authentication auth) {
         request.setType(TransactionType.DEPOSIT);
         enforceCustomerOwnershipForTx(request, auth);
-        TransactionResponse response = transactionService.processTransaction(request);
+        TransactionResponse response = transactionService.deposit(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    /**
+     * Withdraws funds from a customer-owned active account under pessimistic row locking.
+     */
     @PostMapping("/withdraw")
     public ResponseEntity<TransactionResponse> withdraw(
             @Valid @RequestBody TransactionRequest request, Authentication auth) {
         request.setType(TransactionType.WITHDRAWAL);
         enforceCustomerOwnershipForTx(request, auth);
-        TransactionResponse response = transactionService.processTransaction(request);
+        TransactionResponse response = transactionService.withdraw(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
+    /**
+     * Executes an atomic inter-account transfer with ordered locks to avoid deadlocks.
+     */
     @PostMapping("/transfer")
     public ResponseEntity<TransactionResponse> transfer(
             @Valid @RequestBody TransactionRequest request, Authentication auth) {
         request.setType(TransactionType.TRANSFER);
         enforceCustomerOwnershipForTx(request, auth);
-        TransactionResponse response = transactionService.processTransaction(request);
+        TransactionResponse response = transactionService.transfer(request);
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
@@ -150,6 +172,9 @@ public class TransactionController {
         return ResponseEntity.ok(transactionRepository.findByCustomerAccountIds(ownedIds));
     }
 
+    /**
+     * Returns paginated transaction history scoped by role (Admin sees global ledger; Customer sees own accounts).
+     */
     @GetMapping("/paged")
     public ResponseEntity<Map<String, Object>> getTransactionsPaged(
             @RequestParam(defaultValue = "0") int page,

@@ -129,7 +129,7 @@ export default function AuthPage({ theme, onToggleTheme, onLoginSuccess, notify 
                 <div>
                   <strong>Account Approval Workflow &amp; Audit Trail</strong>
                   <div style={{ color: '#94a3b8', fontSize: '0.8rem' }}>
-                    End-to-end KYC customer verification, account approval governance, and 50k TPS stress testing.
+                    End-to-end KYC customer verification, account approval governance, and real-time SQL reporting.
                   </div>
                 </div>
               </div>

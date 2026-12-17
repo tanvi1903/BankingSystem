@@ -19,7 +19,6 @@ export default function SqlReportsView({ notify }) {
   const [endDate, setEndDate] = useState('');
   const [customerId, setCustomerId] = useState('ALL');
   const [minTransactions, setMinTransactions] = useState(5);
-  const [includeTest, setIncludeTest] = useState(false);
   const [page, setPage] = useState(0);
   const [size, setSize] = useState(10);
   const [sortBy, setSortBy] = useState('');
@@ -44,7 +43,7 @@ export default function SqlReportsView({ notify }) {
           endDate: endDate || undefined,
           customerId: customerId !== 'ALL' ? customerId : undefined,
           minTransactions: Math.max(0, Number(minTransactions) || 0),
-          includeTest,
+          includeTest: false,
           page,
           size,
           sortBy: sortBy || undefined,
@@ -57,7 +56,7 @@ export default function SqlReportsView({ notify }) {
     } finally {
       setLoading(false);
     }
-  }, [reportType, startDate, endDate, customerId, minTransactions, includeTest, page, size, sortBy, sortDir, notify]);
+  }, [reportType, startDate, endDate, customerId, minTransactions, page, size, sortBy, sortDir, notify]);
 
   useEffect(() => {
     loadReport();
@@ -81,7 +80,7 @@ export default function SqlReportsView({ notify }) {
       if (endDate) params.set('endDate', endDate);
       if (customerId !== 'ALL') params.set('customerId', customerId);
       params.set('minTransactions', String(Math.max(0, Number(minTransactions) || 0)));
-      params.set('includeTest', String(includeTest));
+      params.set('includeTest', 'false');
       if (sortBy) params.set('sortBy', sortBy);
       params.set('sortDir', sortDir);
 
@@ -244,20 +243,6 @@ export default function SqlReportsView({ notify }) {
               <option value={10}>10 rows</option>
               <option value={25}>25 rows</option>
             </select>
-          </div>
-
-          <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8 }}>
-            <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: '0.82rem', cursor: 'pointer', paddingBottom: 10 }}>
-              <input
-                type="checkbox"
-                checked={includeTest}
-                onChange={(e) => {
-                  setIncludeTest(e.target.checked);
-                  setPage(0);
-                }}
-              />
-              Include 50k Benchmark Rows
-            </label>
           </div>
         </div>
       </div>

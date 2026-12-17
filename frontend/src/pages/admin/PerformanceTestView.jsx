@@ -160,19 +160,21 @@ export default function PerformanceTestView({ notify, onCompleted }) {
             </p>
           </div>
           <div className="toolbar">
+            {/* Matches the required 1 / 5 / 10 / 20 worker thread benchmark comparison points */}
             <label style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--text-sub)' }}>
               Worker Threads:
             </label>
             <select
               className="select"
-              style={{ width: 120 }}
+              style={{ width: 155 }}
               value={threads}
               onChange={(e) => setThreads(Number(e.target.value))}
               disabled={isRunning}
             >
-              <option value={10}>10 Threads</option>
-              <option value={20}>20 Threads</option>
-              <option value={30}>30 Threads</option>
+              <option value={1}>1 Worker Thread</option>
+              <option value={5}>5 Worker Threads</option>
+              <option value={10}>10 Worker Threads</option>
+              <option value={20}>20 Worker Threads</option>
             </select>
             <button
               type="button"

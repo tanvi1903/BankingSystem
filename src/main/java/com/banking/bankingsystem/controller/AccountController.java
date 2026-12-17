@@ -193,6 +193,10 @@ public class AccountController {
         return ResponseEntity.status(HttpStatus.CREATED).body(accountService.getAccountById(accId));
     }
 
+    /**
+     * Approves a pending account under a pessimistic write lock and flushes immediately
+     * so concurrent transaction threads see ACTIVE status right away.
+     */
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     @RequestMapping(value = "/{accountId}/approve", method = {RequestMethod.PATCH, RequestMethod.PUT, RequestMethod.POST})
@@ -227,6 +231,10 @@ public class AccountController {
                 .orElse(ResponseEntity.notFound().build());
     }
 
+    /**
+     * Transitions an account status (e.g. ACTIVE <-> FROZEN) under a pessimistic write lock
+     * so in-flight or subsequent transactions immediately respect freeze/unfreeze state.
+     */
     @PreAuthorize("hasRole('ADMIN')")
     @Transactional
     @RequestMapping(value = "/{accountId}/status", method = {RequestMethod.PATCH, RequestMethod.PUT, RequestMethod.POST})

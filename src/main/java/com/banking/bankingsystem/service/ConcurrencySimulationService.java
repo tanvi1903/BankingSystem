@@ -28,6 +28,10 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.atomic.AtomicInteger;
 
+/**
+ * Multi-threaded simulation engine used to verify double-spend prevention, deadlock-free
+ * bidirectional transfers, and 50,000+ transaction throughput with exact ledger conservation.
+ */
 @Service
 @RequiredArgsConstructor
 @Slf4j
@@ -37,6 +41,10 @@ public class ConcurrencySimulationService {
     private final TransactionService transactionService;
     private final AccountRepository accountRepository;
 
+    /**
+     * Synchronizes worker threads behind a {@link CountDownLatch} starting gate to create maximum
+     * simultaneous withdrawal contention on a single account row.
+     */
     public SimulationReportResponse simulateConcurrentWithdrawals(
             String accountId, BigDecimal amount, int threads, int totalRequests) throws InterruptedException {
 
@@ -116,6 +124,10 @@ public class ConcurrencySimulationService {
         );
     }
 
+    /**
+     * Launches equal numbers of simultaneous {@code A -> B} and {@code B -> A} transfers across worker
+     * threads to confirm deterministic lock ordering prevents circular-wait deadlocks.
+     */
     public SimulationReportResponse simulateBidirectionalTransfers(
             String accountA, String accountB, BigDecimal amount, int threads, int pairs) throws InterruptedException {
 

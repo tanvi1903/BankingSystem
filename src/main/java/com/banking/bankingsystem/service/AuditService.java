@@ -16,6 +16,10 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 
+/**
+ * Records persistent audit metadata for both settled transactions (in the caller's ACID transaction)
+ * and failed/rejected attempts (in an isolated {@code REQUIRES_NEW} transaction).
+ */
 @Service
 @RequiredArgsConstructor
 public class AuditService {
@@ -24,6 +28,10 @@ public class AuditService {
     private final TransactionAuditRepository transactionAuditRepository;
     private final FailedTransactionRepository failedTransactionRepository;
 
+    /**
+     * Persists thread execution timing and balance snapshots inside the active transaction boundary.
+     * {@code Propagation.MANDATORY} guarantees this audit row commits or rolls back atomically with the balance update.
+     */
     @Transactional(propagation = Propagation.MANDATORY)
     public void recordSuccessAudit(String transactionId, BigDecimal beforeBalance,
                                    BigDecimal afterBalance, long durationMs) {
@@ -37,7 +45,10 @@ public class AuditService {
         transactionAuditRepository.save(audit);
     }
 
-    // Runs in an isolated transaction so failure logs survive parent rollbacks
+    /**
+     * Persists failure/rejection details in an isolated {@code REQUIRES_NEW} transaction so audit
+     * evidence and error categories remain intact even after the parent balance transaction rolls back.
+     */
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void recordFailureInNewTx(TransactionRequest req, TransactionStatus finalStatus,
                                      String errorCategory, String failureReason, long durationMs) {
@@ -47,6 +58,7 @@ public class AuditService {
 
         String txId = req.getTransactionId();
 
+        // Only insert a failed/rejected ledger row if no prior transaction exists with this idempotency key
         if (req.getType() != null && !transactionRepository.existsByTransactionId(txId)) {
             Transaction failedTxRecord = Transaction.builder()
                     .transactionId(txId)
