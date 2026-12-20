@@ -1,51 +1,33 @@
 # ==============================================================================
-# Banking Transaction Processing System - Captured Execution & Concurrency Logs
-# Format: yyyy-MM-dd HH:mm:ss.SSS [thread] LEVEL [corrId=.. user=..] logger - msg
+# Banking Transaction Processing System - Structured Execution & Audit Logs
+# Pattern: yyyy-MM-dd HH:mm:ss.SSS [thread] LEVEL [corrId=.. user=..] logger - msg
+# Fields : txId | account | thread | operation | result | durationMs | errorCategory
 # ==============================================================================
 
-# --- 1. Application Boot, Database Pool & Benchmark Account Provisioning ---
-2026-12-10 10:35:20.153 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.BankingSystemApplication - Starting BankingSystemApplication using Java 21.0.9
-2026-12-10 10:35:21.042 [main] INFO  [corrId=SYSTEM user=SYSTEM] o.s.d.r.c.RepositoryConfigurationDelegate - Finished Spring Data repository scanning in 71 ms. Found 8 JPA repository interfaces.
-2026-12-10 10:35:22.303 [main] INFO  [corrId=SYSTEM user=SYSTEM] com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Starting...
-2026-12-10 10:35:22.570 [main] INFO  [corrId=SYSTEM user=SYSTEM] com.zaxxer.hikari.HikariDataSource - HikariPool-1 - Start completed.
-2026-12-10 10:35:23.970 [main] INFO  [corrId=SYSTEM user=SYSTEM] o.s.o.j.LocalContainerEntityManagerFactoryBean - Initialized JPA EntityManagerFactory for persistence unit 'default'
-2026-12-07 15:32:40.465 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.config.DataInitializer - Provisioned 62 isolated benchmark accounts for 50k performance testing
+# --- 1. Application Boot, HikariCP Pool & Debug Dispatch Trace ---
+2026-12-20 19:17:21.432 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.BankingSystemApplication - Starting BankingSystemApplication using Java 21.0.9
+2026-12-20 19:17:22.728 [main] INFO  [corrId=SYSTEM user=SYSTEM] o.s.d.r.c.RepositoryConfigurationDelegate - Finished Spring Data repository scanning in 85 ms. Found 8 JPA repository interfaces.
+2026-12-20 19:17:24.831 [main] INFO  [corrId=SYSTEM user=SYSTEM] com.zaxxer.hikari.pool.HikariPool - HikariPool-1 - Added connection conn0: url=jdbc:h2:mem:testdb user=SA
+2026-12-20 19:17:32.150 [main] DEBUG [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_DISPATCH | txId=TX-20261220-0001 | account=ACC1001 | thread=main | operation=DEPOSIT
 
-# --- 2. Concurrent Double-Withdrawal Race Condition Prevention (5 Parallel Threads) ---
-2026-12-07 15:32:41.043 [pool-3-thread-3] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-DBL-9aafd978-25e8-4267-ac77-b60e0fcaa268 | type=WITHDRAWAL | amount=800.00 | thread=pool-3-thread-3 | durationMs=56
-2026-12-07 15:32:41.067 [pool-3-thread-5] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_FAILED | txId=TX-DBL-6256c514-c6be-44f6-8f61-2660abf16140 | reason=Insufficient funds in account TST-A-CF3437. Available: 200.0000, Requested: 800.00 | thread=pool-3-thread-5
-2026-12-07 15:32:41.067 [pool-3-thread-4] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_FAILED | txId=TX-DBL-6d1b733e-64f1-4c8d-8e69-94e0df4387e4 | reason=Insufficient funds in account TST-A-CF3437. Available: 200.0000, Requested: 800.00 | thread=pool-3-thread-4
-2026-12-07 15:32:41.068 [pool-3-thread-2] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_FAILED | txId=TX-DBL-ff240009-36bd-4997-a677-ed5e04723713 | reason=Insufficient funds in account TST-A-CF3437. Available: 200.0000, Requested: 800.00 | thread=pool-3-thread-2
-2026-12-07 15:32:41.075 [pool-3-thread-1] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_FAILED | txId=TX-DBL-27fa6df8-4825-4629-9e47-915cabec5973 | reason=Insufficient funds in account TST-A-CF3437. Available: 200.0000, Requested: 800.00 | thread=pool-3-thread-1
+# --- 2. Successful ACID Deposit, Withdrawal & Ordered-Lock Transfer (INFO) ---
+2026-12-20 19:19:17.104 [pool-6-thread-14] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.TransactionalLedgerService - TX_SUCCESS | txId=BM-5B39CB-DEP-11970 | account=ACC1002 | thread=pool-6-thread-14 | operation=DEPOSIT | result=SUCCESS | durationMs=2 | errorCategory=NONE | amount=10.0
+2026-12-20 19:19:17.106 [pool-6-thread-10] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.TransactionalLedgerService - TX_SUCCESS | txId=BM-5B39CB-WDR-9955 | account=ACC2004 | thread=pool-6-thread-10 | operation=WITHDRAWAL | result=SUCCESS | durationMs=4 | errorCategory=NONE | amount=5.0
+2026-12-20 19:19:17.104 [pool-6-thread-20] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.TransactionalLedgerService - TX_SUCCESS | txId=BM-5B39CB-TRF-2003 | account=ACC2004->ACC3001 | thread=pool-6-thread-20 | operation=TRANSFER | result=SUCCESS | durationMs=4 | errorCategory=NONE | amount=2.0
 
-# --- 3. Deadlock-Safe Bidirectional Transfers (Ordered Pessimistic Locks) ---
-2026-12-07 15:32:41.171 [pool-4-thread-2] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-BIDIR-9e4ebc7d-d775-4b2b-bad9-d1eb37dc60d4 | type=TRANSFER | amount=15.00 | thread=pool-4-thread-2 | durationMs=8
-2026-12-07 15:32:41.179 [pool-4-thread-4] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-BIDIR-119f7823-63a5-4380-824b-f06fb6af4b5 | type=TRANSFER | amount=15.00 | thread=pool-4-thread-4 | durationMs=18
-2026-12-07 15:32:41.184 [pool-4-thread-1] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-BIDIR-a3a238d4-ac04-410f-884a-d2c7e814334f | type=TRANSFER | amount=15.00 | thread=pool-4-thread-1 | durationMs=24
-2026-12-07 15:32:41.201 [pool-4-thread-5] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-BIDIR-90c7b605-1f4f-463d-9db5-3cda8efcd9dc | type=TRANSFER | amount=15.00 | thread=pool-4-thread-5 | durationMs=38
-2026-12-07 15:32:41.424 [pool-4-thread-3] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-BIDIR-3097846c-1f2b-4608-9087-a52ed9c5bfb3 | type=TRANSFER | amount=15.00 | thread=pool-4-thread-3 | durationMs=263
+# --- 3. Business Validation Failures & Frozen Account Rejections (WARN) ---
+2026-12-20 19:19:17.104 [pool-6-thread-1] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_FAILED | txId=BM-5B39CB-WDR-2725 | account=ACC1001 | thread=pool-6-thread-1 | operation=WITHDRAWAL | result=FAILED | durationMs=4 | errorCategory=INSUFFICIENT_BALANCE | reason=Insufficient funds in account ACC1001. Available: 599965.0000, Requested: 999999.0
+2026-12-20 19:19:17.104 [pool-6-thread-8] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=BM-5B39CB-TRF-5600 | account=ACC3001->ACC4001 | thread=pool-6-thread-8 | operation=TRANSFER | result=REJECTED | durationMs=0 | errorCategory=VALIDATION_ERROR | reason=Account ACC4001 is not ACTIVE (current status: FROZEN)
 
-# --- 4. Frozen Account & Suspended Customer Blocking (Deposit, Withdrawal, Transfer) ---
-2026-12-07 15:32:43.954 [main] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=TX-FRZ-DEP-1 | reason=Account ACC-SEC-1 is not ACTIVE (current status: FROZEN) | thread=main
-2026-12-07 15:32:43.969 [main] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=TX-FRZ-WDR-1 | reason=Account ACC-SEC-1 is not ACTIVE (current status: FROZEN) | thread=main
-2026-12-07 15:32:43.994 [main] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=TX-FRZ-TRF-OUT-1 | reason=Account ACC-SEC-1 is not ACTIVE (current status: FROZEN) | thread=main
-2026-12-07 15:32:44.008 [main] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=TX-FRZ-TRF-IN-1 | reason=Account ACC-SEC-1 is not ACTIVE (current status: FROZEN) | thread=main
-2026-12-07 15:32:44.056 [main] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=TX-SUSP-TRF-IN-1 | reason=Account ACC-SEC-1 cannot transact because customer profile is SUSPENDED | thread=main
+# --- 4. Concurrent Lock-Contention Rollback Error Handling (ERROR) ---
+2026-12-20 19:18:19.461 [pool-4-thread-2] ERROR [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_ERROR | txId=BM-BE59B1-DEP-19881 | account=ACC1002 | thread=pool-4-thread-2 | operation=DEPOSIT | result=ERROR | durationMs=2006 | errorCategory=SYSTEM_ERROR | reason=JDBC exception executing SQL [Timeout trying to lock table "ACCOUNT"]
 
-# --- 5. Idempotency Checks (Sequential & Concurrent DB Unique Constraint Guard) ---
-2026-12-07 15:32:41.857 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-IDEMP-SEQ-315bdee2-10bd-434e-a583-078318e16dfa | type=DEPOSIT | amount=500.00 | thread=main | durationMs=8
-2026-12-07 15:32:41.875 [main] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=TX-IDEMP-SEQ-315bdee2-10bd-434e-a583-078318e16dfa | reason=Duplicate transaction detected: TX-IDEMP-SEQ-315bdee2-10bd-434e-a583-078318e16dfa | thread=main
-2026-12-07 15:32:41.921 [pool-5-thread-3] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=TX-IDEMP-CONC-13909f8b-533c-457e-bf2c-d13a2a8f6301 | type=WITHDRAWAL | amount=200.00 | thread=pool-5-thread-3 | durationMs=7
-2026-12-07 15:32:41.976 [pool-5-thread-5] WARN  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_REJECTED | txId=TX-IDEMP-CONC-13909f8b-533c-457e-bf2c-d13a2a8f6301 | reason=Duplicate transaction detected (DB constraint): TX-IDEMP-CONC-13909f8b-533c-457e-bf2c-d13a2a8f6301 | thread=pool-5-thread-5
-
-# --- 6. 52,000-Transaction Multi-Threaded Benchmark Summary (1, 5, 10, 20 Threads) ---
-2026-12-10 10:35:26.975 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=50CC06 | threads=1 | total=13000 (Deposits=5200, Withdrawals=5200, Transfers=2600)
-2026-12-10 10:35:36.300 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=50CC06 | threads=1 | elapsedMs=9311 | tps=1396.2 | success=12558 | failed/rolledBack=442 | ledgerBalanced=true
-2026-12-10 10:35:36.317 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=F29AF6 | threads=5 | total=13000 (Deposits=5200, Withdrawals=5200, Transfers=2600)
-2026-12-10 10:35:38.753 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=F29AF6 | threads=5 | elapsedMs=2436 | tps=5336.62 | success=12558 | failed/rolledBack=442 | ledgerBalanced=true
-2026-12-10 10:35:38.768 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=68FA60 | threads=10 | total=13000 (Deposits=5200, Withdrawals=5200, Transfers=2600)
-2026-12-10 10:35:41.014 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=68FA60 | threads=10 | elapsedMs=2242 | tps=5798.39 | success=12558 | failed/rolledBack=442 | ledgerBalanced=true
-2026-12-10 10:35:41.024 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=6C9EE3 | threads=20 | total=13000 (Deposits=5200, Withdrawals=5200, Transfers=2600)
-2026-12-10 10:35:43.009 [pool-6-thread-14] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=BM-6C9EE3-WDR-4035 | type=WITHDRAWAL | amount=5.0 | thread=pool-6-thread-14 | durationMs=2
-2026-12-10 10:35:43.009 [pool-6-thread-15] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.service.TransactionServiceImpl - TX_SUCCESS | txId=BM-6C9EE3-TRF-1748 | type=TRANSFER | amount=2.0 | thread=pool-6-thread-15 | durationMs=6
-2026-12-10 10:35:43.012 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=6C9EE3 | threads=20 | elapsedMs=1988 | tps=6539.24 | success=12558 | failed/rolledBack=442 | ledgerBalanced=true
+# --- 5. Multi-Threaded Benchmark Summary (1, 5, 10, 20 Threads @ 50,000 Tx/Pool) ---
+2026-12-20 19:17:32.152 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=92A7A1 | threads=1 | total=50000 (Deposits=20000, Withdrawals=20000, Transfers=10000)
+2026-12-20 19:18:03.268 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=92A7A1 | threads=1 | elapsedMs=31059 | tps=1609.84 | success=48300 | failed/rolledBack=1700 | ledgerBalanced=true
+2026-12-20 19:18:03.327 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=BE59B1 | threads=5 | total=50000 (Deposits=20000, Withdrawals=20000, Transfers=10000)
+2026-12-20 19:18:19.813 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=BE59B1 | threads=5 | elapsedMs=16478 | tps=3034.35 | success=48298 | failed/rolledBack=1702 | ledgerBalanced=true
+2026-12-20 19:18:19.845 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=A5DE1E | threads=10 | total=50000 (Deposits=20000, Withdrawals=20000, Transfers=10000)
+2026-12-20 19:18:42.776 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=A5DE1E | threads=10 | elapsedMs=22928 | tps=2180.74 | success=48277 | failed/rolledBack=1723 | ledgerBalanced=true
+2026-12-20 19:18:42.788 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_START | batchTag=5B39CB | threads=20 | total=50000 (Deposits=20000, Withdrawals=20000, Transfers=10000)
+2026-12-20 19:19:17.110 [main] INFO  [corrId=SYSTEM user=SYSTEM] c.b.b.s.ConcurrencySimulationService - BENCHMARK_COMPLETE | batchTag=5B39CB | threads=20 | elapsedMs=34319 | tps=1456.92 | success=48269 | failed/rolledBack=1731 | ledgerBalanced=true

@@ -1,6 +1,6 @@
 # Multi-Threaded Banking Transaction Processing System
 
-Full-stack **Spring Boot 4.2.0 + MySQL 8.0 / H2 + React (Vite)** banking system featuring ACID transactions, pessimistic row locking (`SELECT ... FOR UPDATE`), deterministic deadlock-free transfer lock ordering, strict JWT + RBAC enforcement, frozen-account/suspended-customer transaction blocking, full UI/API pagination, 5 paginated SQL analytical reports, a 50k+ multi-threaded benchmark engine, and a dedicated Mockito unit test suite.
+Full-stack **Spring Boot 4.2.0 + MySQL 8.0 / H2 + React (Vite)** banking system featuring `@Transactional` ACID ledger operations (`deposit`, `withdraw`, `transfer`), pessimistic row locking (`SELECT ... FOR UPDATE`), deterministic deadlock-free transfer lock ordering, strict JWT + RBAC enforcement, frozen-account/suspended-customer transaction blocking, full UI/API pagination, 5 paginated SQL analytical reports, SLF4J + Logback structured logging, and comprehensive JUnit 5 unit + concurrency integration tests.
 
 ---
 
@@ -9,14 +9,21 @@ Full-stack **Spring Boot 4.2.0 + MySQL 8.0 / H2 + React (Vite)** banking system 
 | Document | Description |
 |---|---|
 | [`docs/DOCUMENTATION.md`](./docs/DOCUMENTATION.md) | Complete system documentation, setup guide, login instructions, API reference, and testing guide |
-| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Layered architecture, JWT security chain, pessimistic locking sequence diagram, and SSE benchmark design |
+| [`docs/ARCHITECTURE.md`](./docs/ARCHITECTURE.md) | Layered architecture, JWT security chain, pessimistic locking sequence diagram, and transaction boundaries |
 | [`docs/ER_DIAGRAM.md`](./docs/ER_DIAGRAM.md) | Full 8-table Mermaid ER diagram, normalization rules, `CHECK`/`FK` constraints, and indexes |
-| [`docs/SQL_REPORTS_AND_PERFORMANCE.md`](./docs/SQL_REPORTS_AND_PERFORMANCE.md) | All 5 SQL reports, `EXPLAIN` index strategy, and measured 200,000-transaction benchmark (50,000 per thread pool) metrics |
-| [`docs/sample-logs.log`](./docs/sample-logs.log) | Captured SLF4J execution logs (boot, concurrency contention, frozen-account rejections, idempotency, 52k benchmark) |
+| [`docs/SQL_REPORTS_AND_PERFORMANCE.md`](./docs/SQL_REPORTS_AND_PERFORMANCE.md) | All 5 SQL reports, `EXPLAIN ANALYZE` observations, bottleneck analysis, and 200k benchmark results |
+| [`docs/sample-logs.log`](./docs/sample-logs.log) | Captured SLF4J + Logback execution logs (`DEBUG`/`INFO`/`WARN`/`ERROR` with `txId`, `account`, `thread`, `operation`, `result`, `durationMs`, `errorCategory`) |
 
 ---
 
-## Quick Start
+## Quick Start & Assumptions
+
+### Prerequisites & Assumptions
+- **Java 17+** (verified with Java 21.0.9) and Maven Wrapper (`.\mvnw.cmd`).
+- **MySQL 8.0+** running on `localhost:3306` (`banking_db` is auto-created via `createDatabaseIfNotExist=true`). Update `spring.datasource.username` and `spring.datasource.password` in [`src/main/resources/application.properties`](./src/main/resources/application.properties) to match your local MySQL credentials before starting.
+- Automated JUnit/Spring Boot tests run cleanly against **H2 in-memory MySQL mode** (`src/test/resources/application.properties`) with zero external DB setup required.
+- All monetary columns use fixed-point `DECIMAL(19, 4)` arithmetic to avoid floating-point rounding drift.
+- The 50,000+ multi-threaded benchmark runs via Maven (`LargeVolumeTransactionBenchmarkTest`) rather than being shown in the Admin UI so operational dashboards focus on governance and SQL reporting.
 
 ### Dev Mode (React Vite + Spring Boot)
 ```bash
@@ -60,7 +67,7 @@ flowchart TB
     subgraph Client["React + Vite Frontend (5173 / Static Bundle)"]
         Auth["AuthPage"]
         Cust["CustomerPortal (Live Freeze Sync + Paged Ledger)"]
-        Admin["AdminPortal (Approvals, Accounts, Audit, Reports, Benchmark)"]
+        Admin["AdminPortal (Approvals, Accounts, Audit Logs, SQL Reports)"]
     end
 
     subgraph Security["Spring Security Pipeline"]
@@ -70,11 +77,11 @@ flowchart TB
     end
 
     subgraph Core["REST Controllers & Services"]
-        TxSvc["TransactionServiceImpl (TransactionTemplate + Ordered Pessimistic Locks)"]
+        TxFacade["TransactionServiceImpl (Failure Audit Coordinator)"]
+        Ledger["TransactionalLedgerService (@Transactional deposit/withdraw/transfer)"]
         Audit["AuditService (MANDATORY success / REQUIRES_NEW failure)"]
         AccCtrl["AccountController / AccountService / AccountRequestService"]
         RepSvc["SqlReportService (5 Paginated SQL Reports + CSV)"]
-        PerfSvc["PerformanceTestService (ThreadPool + SSE Live Stream)"]
     end
 
     subgraph Storage["Persistence Layer (HikariCP Pool: 40)"]
@@ -182,44 +189,59 @@ Full column types, constraints, and indexes are documented in [`docs/ER_DIAGRAM.
 
 ---
 
-## Core Features & Fixes
+## Short Design Note (Transactions, Locking, Idempotency & Indexes)
 
-- **Frozen Account & Suspended Customer Blocking:** `AccountController` locks accounts (`findByIdForUpdate`) and flushes status changes immediately; `TransactionServiceImpl.ensureActive(...)` rejects deposits, withdrawals, and transfers on non-`ACTIVE` accounts or `SUSPENDED` customers; `CustomerPortal.jsx` refreshes account state before opening transaction modals and polls silently in the background.
-- **5 Analytical SQL Reports (Paginated + CSV Export):** Served via `GET /api/admin/reports/{reportType}` and `/export`:
-  1. `top-10-accounts` — Top 10 accounts by transaction volume
-  2. `failed-by-reason` — Failed transactions grouped by reason
-  3. `daily-by-type` — Daily transaction amount by type
-  4. `accounts-over-n` — Accounts with more than `N` transactions (`minTransactions`, default `5`)
-  5. `customer-history` — Complete transaction history for a customer
-- **Pagination Everywhere:** Implemented across `/api/transactions/paged`, `/api/admin/customers`, `/api/admin/reports/{reportType}`, and all Admin & Customer UI tables (`All Accounts`, `Transactions Ledger`, `Account Approval Queue`, `Customer Management` & linked accounts modal, `Admin Governance Audit Log`, `Performance Test Runs`, `My Accounts`, `Account Applications`, `My Transactions`).
+1. **Transaction Boundaries:** [`TransactionalLedgerService`](./src/main/java/com/banking/bankingsystem/service/TransactionalLedgerService.java) annotates `deposit`, `withdraw`, and `transfer` with `@Transactional(rollbackFor = Exception.class)`. On any validation failure or exception, Spring rolls back balance mutations and releases `FOR UPDATE` row locks *before* [`TransactionServiceImpl`](./src/main/java/com/banking/bankingsystem/service/TransactionServiceImpl.java) persists failure diagnostics in `AuditService.recordFailureInNewTx(...)` (`Propagation.REQUIRES_NEW`).
+2. **Pessimistic Locking & Deadlock Prevention:** Every debit/credit acquires a pessimistic write lock (`@Lock(LockModeType.PESSIMISTIC_WRITE)` -> `SELECT ... FOR UPDATE`). Transfers lock both participating accounts in deterministic ascending ID order, preventing AB/BA circular-wait deadlocks, lost updates, and negative balances.
+3. **Dual Idempotency:** Duplicate `transactionId` payloads are blocked both at the application layer (`existsByTransactionId`) and by a database `UNIQUE` constraint on `transactions.transaction_id` (`DataIntegrityViolationException` -> `DuplicateTransactionException` / HTTP `409 Conflict`).
+4. **Index Choices:** Targeted B-Tree indexes (`idx_txn_source_account`, `idx_txn_dest_account`, `idx_txn_created_type`, `idx_txn_status`, `idx_txn_test_created`, `idx_failed_reason`, `idx_audit_txn_id`) accelerate ledger pagination and all 5 SQL reports without full table scans.
 
 ---
 
-## Measured Performance (50,000+ Transactions per Thread Pool)
+## Core Features & API Highlights
 
-Measured using LargeVolumeTransactionBenchmarkTest across 1, 5, 10, and 20 threads (50,000 mixed transactions per pool, 200,000 total):
+- **Sample JSON Compatibility:** `TransactionRequest` accepts both `sourceAccountId`/`destinationAccountId` and `@JsonAlias("sourceAccount")`/`@JsonAlias("destinationAccount")`.
+- **Frozen Account & Suspended Customer Blocking:** `AccountController` locks accounts (`findByIdForUpdate`) and flushes status changes immediately; `TransactionalLedgerService.ensureActive(...)` rejects deposits, withdrawals, and transfers on non-`ACTIVE` accounts or `SUSPENDED` customers; `CustomerPortal.jsx` refreshes account state before opening transaction modals and polls silently in the background.
+- **5 Analytical SQL Reports (Paginated + CSV Export):** Served via `GET /api/admin/reports/{reportType}` and `/export`:
+  1. `top-10-accounts` â€” Top 10 accounts by transaction volume
+  2. `failed-by-reason` â€” Failed transactions grouped by reason
+  3. `daily-by-type` â€” Daily transaction amount by type
+  4. `accounts-over-n` â€” Accounts with more than `N` transactions (`minTransactions`, default `5`)
+  5. `customer-history` â€” Complete transaction history for a customer
+- **Pagination Everywhere:** Implemented across `/api/transactions/paged`, `/api/admin/customers`, `/api/admin/reports/{reportType}`, and all Admin & Customer UI tables (`All Accounts`, `Transactions Ledger`, `Account Approval Queue`, `Customer Management` & linked accounts modal, `Admin Governance Audit Log`, `My Accounts`, `Account Applications`, `My Transactions`).
+
+---
+
+## Measured Performance (`50,000` Transactions per Worker Pool / `200,000` Total)
+
+Measured using `LargeVolumeTransactionBenchmarkTest` across `1`, `5`, `10`, and `20` threads (`50,000` mixed transactions per pool, `200,000` total):
 
 | Threads | Total Tx | Time | Success | Failed / Rolled Back | TPS | Ledger Balanced |
 |---|---|---|---|---|---|---|
-| 1 | 50,000 | 28,869 ms | 48,300 | 1,700 | 1,731.96 | 	rue |
-| 5 | 50,000 | 9,539 ms | 48,300 | 1,700 | 5,241.64 | 	rue |
-| 10 | 50,000 | 8,555 ms | 48,300 | 1,700 | 5,844.54 | 	rue |
-| 20 | 50,000 | 8,549 ms | 48,300 | 1,700 | **5,848.64** | 	rue |
+| 1 | 50,000 | 31,059 ms | 48,300 | 1,700 | 1,609.84 | `true` |
+| 5 | 50,000 | 16,478 ms | 48,298 | 1,702 | **3,034.35** | `true` |
+| 10 | 50,000 | 22,928 ms | 48,277 | 1,723 | 2,180.74 | `true` |
+| 20 | 50,000 | 34,319 ms | 48,269 | 1,731 | 1,456.92 | `true` |
 
-`SELECT COUNT(t) FROM Transaction t` across all `200,000` rows completed in **44 ms**. Full breakdown in [docs/SQL_REPORTS_AND_PERFORMANCE.md](docs/SQL_REPORTS_AND_PERFORMANCE.md).
+`SELECT COUNT(t) FROM Transaction t` across `199,944` committed ledger rows completed in **81 ms**. Peak throughput occurs at 5 worker threads; higher thread counts exhibit lock-contention diminishing returns on hot accounts (`sql` & bottleneck details in [`docs/SQL_REPORTS_AND_PERFORMANCE.md`](./docs/SQL_REPORTS_AND_PERFORMANCE.md)).
+
+---
 
 ## Testing & Verification
 
-- **Separate Unit Test Suite (`src/test/java/com/banking/bankingsystem/unit/`):** 22 Mockito/JUnit 5 tests across `TransactionServiceImplUnitTest`, `AccountServiceUnitTest`, `AccountRequestServiceUnitTest`, `AccountControllerUnitTest`, `AuthControllerUnitTest`, and `SqlReportServiceUnitTest`.
-- **Integration, ACID, Security & Concurrency Suite:** 16 Spring Boot tests (`BankingConcurrencyAndAcidTest`, `EnterpriseSecurityAndWorkflowTest`, `DuplicateTransactionIdempotencyTest`, `FailedTransactionPersistenceTest`, `BankingValidationMockitoTest`, `BankingSystemApplicationTests`) plus `LargeVolumeTransactionBenchmarkTest` (200k benchmark: 50,000 per pool).
+- **Separate Unit Test Suite (`src/test/java/com/banking/bankingsystem/unit/`):** 25 Mockito/JUnit 5 tests across `TransactionServiceImplUnitTest` (10 tests including concurrent withdrawal contention & `@Transactional` verification), `AccountServiceUnitTest` (3), `AccountRequestServiceUnitTest` (3), `AccountControllerUnitTest` (3), `AuthControllerUnitTest` (3), and `SqlReportServiceUnitTest` (3).
+- **Integration, ACID, Security & Concurrency Suite:** 17 Spring Boot tests (`BankingConcurrencyAndAcidTest` [5], `EnterpriseSecurityAndWorkflowTest` [5], `DuplicateTransactionIdempotencyTest` [2], `FailedTransactionPersistenceTest` [2], `BankingValidationMockitoTest` [2], `BankingSystemApplicationTests` [1]) plus `LargeVolumeTransactionBenchmarkTest` (`1` benchmark test running 200,000 transactions).
 
 ```powershell
-# Unit tests only (22 passed)
+# Unit tests only (25 tests in *UnitTest)
 .\mvnw.cmd test "-Dtest=*UnitTest"
 
-# Full unit + integration suite excluding benchmark (38 passed)
+# Full unit + integration suite excluding 200k benchmark (42 tests)
 .\mvnw.cmd test "-Dtest=!LargeVolumeTransactionBenchmarkTest"
 
-# 200,000-transaction benchmark (50,000 per thread pool) (1 passed)
+# Mandatory concurrency, duplicate, and rollback JUnit integration tests (9 tests)
+.\mvnw.cmd test "-Dtest=BankingConcurrencyAndAcidTest,DuplicateTransactionIdempotencyTest,FailedTransactionPersistenceTest"
+
+# 200,000-transaction benchmark (50,000 per thread pool: 1, 5, 10, 20 threads)
 .\mvnw.cmd test "-Dtest=LargeVolumeTransactionBenchmarkTest"
 ```

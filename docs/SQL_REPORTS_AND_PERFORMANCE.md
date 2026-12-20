@@ -1,6 +1,6 @@
 # SQL Analytical Reports & Performance Benchmark Report
 
-> **Implemented In:** [`SqlReportService.java`](../src/main/java/com/banking/bankingsystem/service/SqlReportService.java), [`SqlReportController.java`](../src/main/java/com/banking/bankingsystem/controller/SqlReportController.java), [`sql/reports_and_analysis.sql`](../sql/reports_and_analysis.sql), [`PerformanceTestService.java`](../src/main/java/com/banking/bankingsystem/service/PerformanceTestService.java), and [`LargeVolumeTransactionBenchmarkTest.java`](../src/test/java/com/banking/bankingsystem/LargeVolumeTransactionBenchmarkTest.java)
+> **Implemented In:** [`SqlReportService.java`](../src/main/java/com/banking/bankingsystem/service/SqlReportService.java), [`SqlReportController.java`](../src/main/java/com/banking/bankingsystem/controller/SqlReportController.java), [`sql/reports_and_analysis.sql`](../sql/reports_and_analysis.sql), [`sql/seed_50k_transactions.sql`](../sql/seed_50k_transactions.sql), and [`LargeVolumeTransactionBenchmarkTest.java`](../src/test/java/com/banking/bankingsystem/LargeVolumeTransactionBenchmarkTest.java)
 
 ---
 
@@ -115,7 +115,7 @@ ORDER BY t.created_at DESC;
 
 ---
 
-## 2. Query Optimization & Indexing Strategy
+## 2. Query Optimization, Indexing & `EXPLAIN ANALYZE` Observations
 
 The schema in [`sql/schema.sql`](../sql/schema.sql) and [`sql/reports_and_analysis.sql`](../sql/reports_and_analysis.sql) pairs reporting queries with targeted B-Tree indexes:
 
@@ -129,33 +129,46 @@ The schema in [`sql/schema.sql`](../sql/schema.sql) and [`sql/reports_and_analys
 | `idx_failed_reason` | `failed_transaction` | `(error_category, failure_reason)` | Index-assisted grouping in Report 2 |
 | `idx_audit_txn_id` | `transaction_audit` | `(transaction_id)` | O(log N) balance snapshot lookup for Report 5 |
 
+### `EXPLAIN ANALYZE` Observations (Documented in [`sql/reports_and_analysis.sql`](../sql/reports_and_analysis.sql))
+1. **Source Account Chronological Statement Lookup (`WHERE source_account_id = 'ACC1001' ORDER BY created_at DESC LIMIT 25`):** Uses `idx_txn_source_account` to narrow candidate rows to the single account before sorting the top 25, avoiding a full 50k+ ledger scan.
+2. **Daily Settled Volume Aggregation (`WHERE status = 'SUCCESS' AND created_at >= NOW() - INTERVAL 30 DAY GROUP BY DATE(created_at), type`):** Uses `idx_txn_created_type` and `idx_txn_status` to bound the date window and exclude rejected/failed rows before grouping.
+3. **Failure Root-Cause Grouping (`SELECT error_category, COUNT(*), SUM(amount) FROM failed_transaction GROUP BY error_category`):** Uses `idx_failed_reason` so failure summaries aggregate only failed records without scanning the much larger `transactions` ledger.
+
 ---
 
 ## 3. Measured 50,000+ Multi-Thread Benchmark Performance
 
-Executed via `LargeVolumeTransactionBenchmarkTest.runFiftyThousandPlusMultiThreadBenchmark` (52,000 mixed transactions: 40% Deposits, 40% Withdrawals, 20% Transfers with intentional frozen-account & insufficient-balance rollback cases across 1, 5, 10, and 20 worker threads on H2 in `MODE=MySQL`):
+Executed via `LargeVolumeTransactionBenchmarkTest.runFiftyThousandPlusMultiThreadBenchmark` (`50,000` mixed transactions per worker-pool run = `200,000` total transactions: 40% Deposits, 40% Withdrawals, 20% Transfers with intentional frozen-account & insufficient-balance rollback cases across `1`, `5`, `10`, and `20` worker threads on H2 in `MODE=MySQL`):
 
-| Thread Pool Size | Total Transactions | Total Elapsed Time | Succeeded | Failed / Rolled Back | Throughput (TPS) | Zero Ledger Corruption |
+| Worker Threads | Total Transactions | Total Elapsed Time | Succeeded | Failed / Rolled Back | Throughput (TPS) | Zero Ledger Corruption |
 |---|---|---|---|---|---|---|
-| **1 thread** | 13,000 | 9,311 ms | 12,558 | 442 | **1,396.20 TPS** | `true` |
-| **5 threads** | 13,000 | 2,436 ms | 12,558 | 442 | **5,336.62 TPS** | `true` |
-| **10 threads** | 13,000 | 2,242 ms | 12,558 | 442 | **5,798.39 TPS** | `true` |
-| **20 threads** | 13,000 | 1,988 ms | 12,558 | 442 | **6,539.24 TPS** | `true` |
-| **Total** | **52,000** | **23.78 s** (full test) | **50,232** | **1,768** | **Peak 6,539.24 TPS** | **100% Balanced** |
+| **1 thread** | 50,000 | 31,059 ms | 48,300 | 1,700 | **1,609.84 TPS** | `true` |
+| **5 threads** | 50,000 | 16,478 ms | 48,298 | 1,702 | **3,034.35 TPS** | `true` |
+| **10 threads** | 50,000 | 22,928 ms | 48,277 | 1,723 | **2,180.74 TPS** | `true` |
+| **20 threads** | 50,000 | 34,319 ms | 48,269 | 1,731 | **1,456.92 TPS** | `true` |
+| **Total (4 pools)** | **200,000** | **117.3 s** (full test) | **193,144** | **6,856** | **Peak 3,034.35 TPS @ 5 threads** | **100% Balanced** |
 
 ### Scale Query Timing
-- **Full Ledger Count (`SELECT COUNT(t) FROM Transaction t` across 52,000 rows):** **33 ms**
-- **Throughput Scaling:** Moving from `1` thread (`1,396.20 TPS`) to `20` threads (`6,539.24 TPS`) yielded a **4.68x throughput speedup** while enforcing pessimistic row locks, ordered transfer locking, and zero ledger corruption.
+- **Full Ledger Count (`SELECT COUNT(t) FROM Transaction t` across `199,944` committed DB ledger rows):** **81 ms** (`56` excess-contention attempts rolled back cleanly via `CannotAcquireLockException` / lock timeout under 5-20 thread contention while keeping **zero ledger corruption**).
 
-### Throughput Chart (Measured TPS by Thread Count)
+### Throughput Chart (Measured TPS by Worker Count)
 
 ```mermaid
 xychart-beta
-    title "Measured Throughput (TPS) Across Thread Pool Sizes (13,000 tx/run)"
+    title "Measured Throughput (TPS) Across Worker Pool Sizes (50,000 tx/run)"
     x-axis ["1 Thread", "5 Threads", "10 Threads", "20 Threads"]
-    y-axis "Transactions Per Second (TPS)" 0 --> 7000
-    bar [1396.20, 5336.62, 5798.39, 6539.24]
-    line [1396.20, 5336.62, 5798.39, 6539.24]
+    y-axis "Transactions Per Second (TPS)" 0 --> 3500
+    bar [1609.84, 3034.35, 2180.74, 1456.92]
+    line [1609.84, 3034.35, 2180.74, 1456.92]
 ```
 
-> **Note:** In live MySQL runs triggered from the Admin UI (`PerformanceTestService`), batch runs execute against 60 isolated `ACTIVE` test accounts (`PERF-ACC-001`..`060`) + 2 `FROZEN` test accounts (`PERF-FRZ-001`..`002`), streaming live SSE snapshots every `400 ms` and saving summary telemetry in `performance_test_run`.
+---
+
+## 4. Database Bottleneck & Diminishing Returns Analysis
+
+Notice how throughput jumps **1.88x** from `1` thread (`1,609.84 TPS`) to `5` threads (`3,034.35 TPS`), then exhibits classic **negative scaling / diminishing returns** at `10` threads (`2,180.74 TPS`) and `20` threads (`1,456.92 TPS`):
+
+1. **Hot-Row Lock Contention (`SELECT ... FOR UPDATE`):** All 50,000 transactions per pool target just 4 active accounts (`ACC1001`, `ACC1002`, `ACC2004`, `ACC3001`). By Amdahl's Law, pessimistic write locks serialize concurrent mutations per account row, and transfers lock two rows at once — so raising threads from 5 to 20 creates long lock-wait queues instead of parallel progress (and caused 56 H2 lock-timeout rollbacks, all rolled back cleanly with `ledgerBalanced=true`).
+2. **Database Lock Manager & Context-Switching Overhead:** At 10–20 concurrent threads, worker threads repeatedly block, wake up, and contend on lock acquisition + Hibernate flush coordination, burning CPU cycles on thread context switches.
+3. **Commit Log / WAL & Index Write Amplification:** Each successful transaction flushes three writes (`account` balance update + `transactions` row insert + `transaction_audit` insert) and updates secondary B-Tree indexes (`idx_txn_source_account`, `idx_txn_dest_account`, `idx_txn_created_type`, `idx_txn_status`).
+4. **Connection Pool Boundaries:** When worker threads compete near or above pool concurrency limits, waiting for HikariCP connections (`maximum-pool-size=40` in MySQL config) plus separate `REQUIRES_NEW` connections on failures adds queueing latency.

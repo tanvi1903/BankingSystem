@@ -2,6 +2,7 @@ package com.banking.bankingsystem.dto.request;
 
 import com.banking.bankingsystem.enums.ChannelType;
 import com.banking.bankingsystem.enums.TransactionType;
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -24,8 +25,10 @@ public class TransactionRequest {
     @NotNull(message = "Transaction type is required")
     private TransactionType type;
 
+    @JsonAlias("sourceAccount")
     private String sourceAccountId;
 
+    @JsonAlias("destinationAccount")
     private String destinationAccountId;
 
     @NotNull(message = "Amount is required")

@@ -242,15 +242,26 @@ public class TransactionalLedgerService {
         tx.setTest(isTestAccount || req.getChannel() == ChannelType.SIMULATOR);
         Transaction savedTx = transactionRepository.saveAndFlush(tx);
 
+        String accountRef = formatAccountRef(req);
+        log.debug("TX_BEGIN | txId={} | account={} | thread={} | operation={}",
+                req.getTransactionId(), accountRef, threadName, req.getType());
+
         // Record thread execution duration and before/after balance snapshot in the same commit
         long duration = System.currentTimeMillis() - startTime;
         auditService.recordSuccessAudit(req.getTransactionId(), beforeBalance, afterBalance, duration);
 
-        log.info("TX_SUCCESS | txId={} | type={} | amount={} | thread={} | durationMs={}",
-                req.getTransactionId(), req.getType(), req.getAmount(), threadName, duration);
+        log.info("TX_SUCCESS | txId={} | account={} | thread={} | operation={} | result=SUCCESS | durationMs={} | errorCategory=NONE | amount={}",
+                req.getTransactionId(), accountRef, threadName, req.getType(), duration, req.getAmount());
 
         response.setTimestamp(savedTx.getCreatedAt() != null ? savedTx.getCreatedAt() : LocalDateTime.now());
         return response;
+    }
+
+    private String formatAccountRef(TransactionRequest req) {
+        String src = req.getSourceAccountId();
+        String dest = req.getDestinationAccountId();
+        if (src != null && dest != null) return src + "->" + dest;
+        return src != null ? src : (dest != null ? dest : "N/A");
     }
 
     private void ensureActive(Account account) {

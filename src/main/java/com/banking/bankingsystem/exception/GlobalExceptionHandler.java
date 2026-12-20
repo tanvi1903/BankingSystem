@@ -41,7 +41,12 @@ public class GlobalExceptionHandler {
         return build(HttpStatus.NOT_FOUND, "ACCOUNT_NOT_FOUND", ex.getMessage(), req.getRequestURI());
     }
 
-    @ExceptionHandler({InsufficientBalanceException.class, InvalidTransactionException.class, IllegalArgumentException.class})
+    @ExceptionHandler(InsufficientBalanceException.class)
+    public ResponseEntity handleInsufficientBalance(InsufficientBalanceException ex, HttpServletRequest req) {
+        return build(HttpStatus.BAD_REQUEST, "INSUFFICIENT_BALANCE", ex.getMessage(), req.getRequestURI());
+    }
+
+    @ExceptionHandler({InvalidTransactionException.class, IllegalArgumentException.class})
     public ResponseEntity handleBadRequest(RuntimeException ex, HttpServletRequest req) {
         return build(HttpStatus.BAD_REQUEST, "TRANSACTION_REJECTED", ex.getMessage(), req.getRequestURI());
     }

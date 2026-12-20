@@ -1,4 +1,4 @@
-﻿-- ============================================================================
+-- ============================================================================
 -- Required Analytical SQL Reports & Query Optimization Plans (Slide 11 / Sec 7)
 -- Schema: customer, account, transactions, transaction_audit, failed_transaction
 -- ============================================================================
@@ -134,9 +134,9 @@ ORDER BY t.created_at DESC;
 
 -- ----------------------------------------------------------------------------
 -- EXPLAIN ANALYZE #1: Source Account Chronological Statement Lookup
--- Index Used  : idx_transactions_src_created (source_account_id, created_at DESC)
--- Observation : Uses an index range scan on (source_account_id, created_at)
---               avoiding a full table scan and external filesort on 50,000+ rows.
+-- Index Used  : idx_txn_source_account (source_account_id)
+-- Observation : B-Tree index lookup narrows rows directly to ACC1001 before
+--               sorting the matched subset, avoiding a full 50k+ table scan.
 -- ----------------------------------------------------------------------------
 EXPLAIN ANALYZE
 SELECT
@@ -154,9 +154,9 @@ LIMIT 25;
 
 -- ----------------------------------------------------------------------------
 -- EXPLAIN ANALYZE #2: Daily Settled Volume Aggregation by Transaction Type
--- Index Used  : idx_transactions_status_type_created (status, type, created_at)
--- Observation : Composite index prefix filters status = 'SUCCESS' directly in
---               the B-Tree, skipping FAILED/REJECTED rows before grouping.
+-- Index Used  : idx_txn_created_type (created_at, type) & idx_txn_status (status)
+-- Observation : Index range scan filters the 30-day window and transaction
+--               status = 'SUCCESS', skipping historical/rejected rows.
 -- ----------------------------------------------------------------------------
 EXPLAIN ANALYZE
 SELECT
@@ -172,9 +172,9 @@ GROUP BY DATE(created_at), type;
 
 -- ----------------------------------------------------------------------------
 -- EXPLAIN ANALYZE #3: Failure Root-Cause Grouping
--- Index Used  : idx_failed_tx_category (error_category)
--- Observation : Index group scan aggregates failure categories without scanning
---               the main transactions table when only category counts are needed.
+-- Index Used  : idx_failed_reason (error_category, failure_reason)
+-- Observation : Covering index group scan aggregates error categories without
+--               touching the primary transactions ledger when only counts are needed.
 -- ----------------------------------------------------------------------------
 EXPLAIN ANALYZE
 SELECT

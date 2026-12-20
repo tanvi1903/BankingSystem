@@ -93,7 +93,10 @@ public class TransactionServiceImpl implements TransactionService {
         long startTime = System.currentTimeMillis();
         String threadName = Thread.currentThread().getName();
 
+        String accountRef = formatAccountRef(req);
         try {
+            log.debug("TX_DISPATCH | txId={} | account={} | thread={} | operation={}",
+                    req.getTransactionId(), accountRef, threadName, req.getType());
             // Invoke @Transactional ledger operations; any exception rolls back balances and releases row locks first
             if (transactionTemplate != null) {
                 return transactionTemplate.execute(status -> executeByType(req, startTime, threadName));
@@ -105,24 +108,41 @@ public class TransactionServiceImpl implements TransactionService {
                     "Duplicate transaction detected (DB constraint): " + req.getTransactionId());
             long duration = System.currentTimeMillis() - startTime;
             auditService.recordFailureInNewTx(req, TransactionStatus.REJECTED, "DUPLICATE_TRANSACTION", dupEx.getMessage(), duration);
-            log.warn("TX_REJECTED | txId={} | reason={} | thread={}", req.getTransactionId(), dupEx.getMessage(), threadName);
+            log.warn("TX_REJECTED | txId={} | account={} | thread={} | operation={} | result=REJECTED | durationMs={} | errorCategory=DUPLICATE_TRANSACTION | reason={}",
+                    req.getTransactionId(), accountRef, threadName, req.getType(), duration, dupEx.getMessage());
             throw dupEx;
         } catch (DuplicateTransactionException ex) {
             long duration = System.currentTimeMillis() - startTime;
             auditService.recordFailureInNewTx(req, TransactionStatus.REJECTED, "DUPLICATE_TRANSACTION", ex.getMessage(), duration);
-            log.warn("TX_REJECTED | txId={} | reason={} | thread={}", req.getTransactionId(), ex.getMessage(), threadName);
+            log.warn("TX_REJECTED | txId={} | account={} | thread={} | operation={} | result=REJECTED | durationMs={} | errorCategory=DUPLICATE_TRANSACTION | reason={}",
+                    req.getTransactionId(), accountRef, threadName, req.getType(), duration, ex.getMessage());
             throw ex;
         } catch (InsufficientBalanceException ex) {
             long duration = System.currentTimeMillis() - startTime;
             auditService.recordFailureInNewTx(req, TransactionStatus.FAILED, "INSUFFICIENT_BALANCE", ex.getMessage(), duration);
-            log.warn("TX_FAILED | txId={} | reason={} | thread={}", req.getTransactionId(), ex.getMessage(), threadName);
+            log.warn("TX_FAILED | txId={} | account={} | thread={} | operation={} | result=FAILED | durationMs={} | errorCategory=INSUFFICIENT_BALANCE | reason={}",
+                    req.getTransactionId(), accountRef, threadName, req.getType(), duration, ex.getMessage());
             throw ex;
         } catch (AccountNotFoundException | InvalidTransactionException ex) {
             long duration = System.currentTimeMillis() - startTime;
             auditService.recordFailureInNewTx(req, TransactionStatus.REJECTED, "VALIDATION_ERROR", ex.getMessage(), duration);
-            log.warn("TX_REJECTED | txId={} | reason={} | thread={}", req.getTransactionId(), ex.getMessage(), threadName);
+            log.warn("TX_REJECTED | txId={} | account={} | thread={} | operation={} | result=REJECTED | durationMs={} | errorCategory=VALIDATION_ERROR | reason={}",
+                    req.getTransactionId(), accountRef, threadName, req.getType(), duration, ex.getMessage());
+            throw ex;
+        } catch (RuntimeException ex) {
+            long duration = System.currentTimeMillis() - startTime;
+            log.error("TX_ERROR | txId={} | account={} | thread={} | operation={} | result=ERROR | durationMs={} | errorCategory=SYSTEM_ERROR | reason={}",
+                    req.getTransactionId(), accountRef, threadName, req.getType(), duration, ex.getMessage(), ex);
             throw ex;
         }
+    }
+
+    private String formatAccountRef(TransactionRequest req) {
+        if (req == null) return "N/A";
+        String src = req.getSourceAccountId();
+        String dest = req.getDestinationAccountId();
+        if (src != null && dest != null) return src + "->" + dest;
+        return src != null ? src : (dest != null ? dest : "N/A");
     }
 
     private TransactionResponse executeByType(TransactionRequest req, long startTime, String threadName) {
